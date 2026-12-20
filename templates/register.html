@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% block title %}Request Account — ReadWell{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center align-items-center py-4">
+    <div class="col-md-6 col-lg-5">
+        <div class="bg-editorial-card p-4 p-md-5 shadow-sm">
+            <div class="text-center mb-4">
+                <i class="bi bi-feather fs-1 text-terracotta"></i>
+                <h3 class="fw-bold mt-2">Join ReadWell</h3>
+                <p class="text-muted small">Create your reader profile. Accounts are approved by moderators to keep discussions spam-free.</p>
+            </div>
+
+            <form method="POST" action="{% url 'register' %}">
+                {% csrf_token %}
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Full Name</label>
+                    <input type="text" name="full_name" class="form-control" placeholder="Arundhati Roy" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Email Address</label>
+                    <input type="email" name="email" class="form-control" placeholder="reader@example.com" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Password (min 6 chars)</label>
+                    <input type="password" name="password" class="form-control" minlength="6" required>
+                </div>
+                <div class="mb-4">
+                    <label class="form-label small fw-semibold">Confirm Password</label>
+                    <input type="password" name="confirm_password" class="form-control" minlength="6" required>
+                </div>
+                <button type="submit" class="btn btn-terracotta w-100 py-2 fw-semibold rounded-pill">Submit Registration</button>
+            </form>
+
+            <div class="text-center mt-4 small">
+                Already approved? <a href="{% url 'login' %}" class="text-terracotta fw-semibold text-decoration-none">Sign in</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

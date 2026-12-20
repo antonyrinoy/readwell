@@ -1,0 +1,139 @@
+{# Whole recommendation block. Rendered inside home.html and returned alone by /recommendations/ #}
+<div id="rw-recs" data-needs-expand="{% if recs.needs_expand %}1{% endif %}">
+
+{% if recs.personal %}
+
+    <!-- Reading DNA -->
+    <div class="bg-editorial-card p-3 p-md-4 mb-4 shadow-sm">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+            <div>
+                <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis px-3 py-2 mb-2"><i class="bi bi-fingerprint me-1"></i>Your reading DNA</span>
+                <h4 class="fw-bold mb-1">{{ recs.taste.persona }}</h4>
+                <p class="text-muted small mb-0">
+                    Learned from {{ recs.taste.n_read }} book{{ recs.taste.n_read|pluralize }} read,
+                    {{ recs.taste.n_reviewed }} review{{ recs.taste.n_reviewed|pluralize }},
+                    {{ recs.taste.n_searches }} search{{ recs.taste.n_searches|pluralize:"es" }}{% if recs.taste.n_hidden %}
+                    and {{ recs.taste.n_hidden }} &ldquo;not interested&rdquo;{% endif %}.
+                </p>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="shuffleRecs(this)">
+                <i class="bi bi-shuffle me-1"></i>Shuffle picks
+            </button>
+        </div>
+        {% if recs.taste.genres %}
+        <div class="row g-3 mt-1">
+            <div class="col-md-7">
+                {% for name, pct in recs.taste.genres %}
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <span class="small text-truncate" style="width: 110px;">{{ name }}</span>
+                    <div class="progress flex-grow-1" style="height: 7px;"><div class="progress-bar rec-bar" style="width: {{ pct }}%; --i: {{ forloop.counter0 }};"></div></div>
+                    <span class="small text-muted" style="width: 36px;">{{ pct }}%</span>
+                </div>
+                {% endfor %}
+            </div>
+            {% if recs.taste.authors %}
+            <div class="col-md-5">
+                <div class="small text-muted fw-semibold mb-1">AUTHORS YOU KEEP RETURNING TO</div>
+                <div class="d-flex flex-wrap gap-1">
+                    {% for a in recs.taste.authors %}<span class="badge rounded-pill bg-secondary-subtle text-body fw-normal px-2 py-1">{{ a }}</span>{% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+
+    {% if recs.top_picks %}
+    <section class="mb-5">
+        <div class="mb-3">
+            <h4 class="fw-bold mb-0"><i class="bi bi-magic text-terracotta me-2"></i>Picked For You</h4>
+            <small class="text-muted">Mixes what you read, rate, search and open &mdash; plus readers with similar taste</small>
+        </div>
+        <div class="row row-cols-2 row-cols-sm-3 row-cols-md-6 g-3">
+            {% for item in recs.top_picks %}{% include '_rec_card.html' %}{% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    {% for row in recs.because %}
+    <section class="mb-5">
+        <div class="mb-3">
+            <h5 class="fw-bold mb-0"><i class="bi bi-bookmark-heart text-terracotta me-2"></i>Because you {% if row.loved %}loved{% else %}read{% endif %} <span class="text-terracotta">{{ row.anchor_title }}</span></h5>
+        </div>
+        <div class="row row-cols-2 row-cols-sm-3 row-cols-md-6 g-3">
+            {% for item in row.items %}{% include '_rec_card.html' %}{% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+
+    {% for row in recs.from_searches %}
+    <section class="mb-5">
+        <div class="mb-3">
+            <h5 class="fw-bold mb-0"><i class="bi bi-search text-terracotta me-2"></i>Since you searched &ldquo;<span class="text-terracotta">{{ row.query }}</span>&rdquo;</h5>
+        </div>
+        <div class="row row-cols-2 row-cols-sm-3 row-cols-md-6 g-3">
+            {% for item in row.items %}{% include '_rec_card.html' %}{% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+
+    {% if recs.crowd %}
+    <section class="mb-5">
+        <div class="mb-3">
+            <h5 class="fw-bold mb-0"><i class="bi bi-people text-terracotta me-2"></i>Readers like you also loved</h5>
+            <small class="text-muted">Based on people whose shelves overlap with yours</small>
+        </div>
+        <div class="row row-cols-2 row-cols-sm-3 row-cols-md-6 g-3">
+            {% for item in recs.crowd %}{% include '_rec_card.html' %}{% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    {% if recs.authors %}
+    <section class="mb-5">
+        <div class="mb-3"><h5 class="fw-bold mb-0"><i class="bi bi-feather text-terracotta me-2"></i>More from authors you love</h5></div>
+        <div class="row row-cols-2 row-cols-sm-3 row-cols-md-6 g-3">
+            {% for item in recs.authors %}{% include '_rec_card.html' %}{% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    {% if recs.surprise %}
+    <section class="mb-5">
+        <div class="mb-3">
+            <h5 class="fw-bold mb-0"><i class="bi bi-dice-5 text-terracotta me-2"></i>Today's surprise</h5>
+            <small class="text-muted">Well-rated books outside your usual shelves &mdash; a fresh set every day</small>
+        </div>
+        <div class="row row-cols-2 row-cols-sm-3 row-cols-md-6 g-3">
+            {% for item in recs.surprise %}{% include '_rec_card.html' %}{% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+{% else %}
+
+    <!-- Cold start: explain how to unlock personal picks -->
+    <div class="bg-editorial-card p-4 mb-4 shadow-sm">
+        <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis px-3 py-2 mb-2"><i class="bi bi-fingerprint me-1"></i>Your reading DNA is warming up</span>
+        <h4 class="fw-bold mb-1">Teach ReadWell your taste</h4>
+        <p class="text-muted small mb-3">The more you do, the sharper your picks get. Everything below counts.</p>
+        <div class="progress mb-3" style="height: 8px;">
+            <div class="progress-bar rec-bar" style="width: {% widthratio recs.signal_count recs.unlock_target 100 %}%;"></div>
+        </div>
+        <div class="row g-2 small">
+            <div class="col-md-4"><i class="bi {% if recs.taste.n_searches %}bi-check-circle-fill text-success{% else %}bi-circle text-muted{% endif %} me-1"></i>Search for a few books or topics</div>
+            <div class="col-md-4"><i class="bi {% if recs.taste.n_read %}bi-check-circle-fill text-success{% else %}bi-circle text-muted{% endif %} me-1"></i>Add books to your shelves &amp; mark some as Read</div>
+            <div class="col-md-4"><i class="bi {% if recs.taste.n_reviewed %}bi-check-circle-fill text-success{% else %}bi-circle text-muted{% endif %} me-1"></i>Rate &amp; review what you've finished</div>
+        </div>
+    </div>
+    {% if recs.popular %}
+    <section class="mb-5">
+        <div class="mb-3"><h4 class="fw-bold mb-0"><i class="bi bi-fire text-terracotta me-2"></i>Popular with ReadWell readers</h4></div>
+        <div class="row row-cols-2 row-cols-sm-3 row-cols-md-6 g-3">
+            {% for item in recs.popular %}{% include '_rec_card.html' %}{% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+{% endif %}
+</div>

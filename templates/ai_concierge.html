@@ -1,0 +1,136 @@
+{% extends 'base.html' %}
+{% block title %}AI Literary Concierge — ReadWell{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="bg-editorial-card p-4 p-md-5 shadow-sm d-flex flex-column" style="min-height: 70vh;">
+            <div class="text-center mb-3">
+                <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis px-3 py-2 mb-2">
+                    <i class="bi bi-stars me-1"></i>Gemini AI Literary Companion
+                </span>
+                <h3 class="fw-bold mb-1">Chat with your Concierge</h3>
+                <p class="text-muted small mb-0">Say hi, chat about books you've read, or ask for picks tailored to your shelf.</p>
+            </div>
+
+            <!-- Quick Prompt Chips -->
+            <div class="d-flex flex-wrap justify-content-center gap-2 mb-3">
+                <button class="btn btn-sm btn-outline-secondary rounded-pill" onclick="fillPrompt('A cozy rainy-day mystery set in a coastal town')">Cozy coastal mystery</button>
+                <button class="btn btn-sm btn-outline-secondary rounded-pill" onclick="fillPrompt('Based on what I have read, what should I read next?')">Pick from my taste</button>
+                <button class="btn btn-sm btn-outline-secondary rounded-pill" onclick="fillPrompt('Short philosophical fiction I can finish in a weekend')">Weekend philosophical read</button>
+            </div>
+
+            <!-- Chat Messages -->
+            <div id="ai-chat-thread" class="flex-grow-1 overflow-auto p-3 rounded-3 border mb-3" style="background-color: var(--rw-surface-alt); max-height: 430px;">
+                <div class="text-center text-muted small py-3" id="ai-empty-state">
+                    Start the conversation — ask a question, say hey, or describe your reading mood!
+                </div>
+            </div>
+
+            <div id="ai-loading" class="small text-muted mb-2 d-none">
+                <span class="spinner-border spinner-border-sm text-terracotta me-2"></span>Thinking...
+            </div>
+
+            <!-- Input -->
+            <div class="input-group">
+                <input type="text" id="ai-prompt" class="form-control form-control-lg" placeholder="Say hi or ask for a book recommendation..."
+                       onkeydown="if(event.key === 'Enter'){ askConcierge(); }">
+                <button id="ai-send-btn" class="btn btn-terracotta px-4 fw-semibold" onclick="askConcierge()">
+                    <i class="bi bi-send me-1"></i>Send
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const chatHistory = [];
+
+function fillPrompt(text) {
+    document.getElementById('ai-prompt').value = text;
+    document.getElementById('ai-prompt').focus();
+}
+
+function appendBubble(role, text, books = []) {
+    const empty = document.getElementById('ai-empty-state');
+    if (empty) empty.remove();
+
+    const thread = document.getElementById('ai-chat-thread');
+    const isUser = role === 'user';
+
+    const wrap = document.createElement('div');
+    wrap.className = `d-flex flex-column mb-3 ${isUser ? 'align-items-end' : 'align-items-start'}`;
+
+    const bubble = document.createElement('div');
+    bubble.className = isUser
+        ? 'p-3 rounded-3 bg-terracotta text-white shadow-sm'
+        : 'p-3 rounded-3 border bg-editorial-card shadow-sm';
+    bubble.style.maxWidth = '85%';
+    bubble.innerText = text;
+    wrap.appendChild(bubble);
+
+    if (!isUser && Array.isArray(books) && books.length > 0) {
+        const grid = document.createElement('div');
+        grid.className = 'row row-cols-1 row-cols-md-3 g-2 mt-2 w-100';
+        books.forEach(b => {
+            const cover = b.cover_url || 'https://via.placeholder.com/200x300?text=No+Cover';
+            grid.insertAdjacentHTML('beforeend', `
+                <div class="col">
+                    <div class="book-card h-100 d-flex flex-column" style="cursor: pointer;" onclick="openBookPopup('${b.google_books_id}')">
+                        <div class="book-cover-wrap"><img src="${cover}" alt="${b.title}"></div>
+                        <div class="p-2">
+                            <div class="fw-bold small text-truncate">${b.title}</div>
+                            <div class="text-muted small text-truncate">${b.authors}</div>
+                        </div>
+                    </div>
+                </div>`);
+        });
+        wrap.appendChild(grid);
+    }
+
+    thread.appendChild(wrap);
+    thread.scrollTop = thread.scrollHeight;
+}
+
+function askConcierge() {
+    const input = document.getElementById('ai-prompt');
+    const prompt = input.value.trim();
+    if (!prompt) return;
+
+    const btn = document.getElementById('ai-send-btn');
+    const loading = document.getElementById('ai-loading');
+
+    appendBubble('user', prompt);
+    input.value = '';
+    btn.disabled = true;
+    loading.classList.remove('d-none');
+
+    fetch("{% url 'ai_concierge' %}", {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': getCsrf()
+        },
+        body: JSON.stringify({ prompt, history: chatHistory })
+    })
+    .then(r => r.json())
+    .then(data => {
+        loading.classList.add('d-none');
+        btn.disabled = false;
+
+        const reply = data.reply || data.error || 'Sorry, something went wrong.';
+        appendBubble('assistant', reply, data.books || []);
+
+        chatHistory.push({ role: 'user', content: prompt });
+        chatHistory.push({ role: 'assistant', content: reply });
+    })
+    .catch(() => {
+        loading.classList.add('d-none');
+        btn.disabled = false;
+        appendBubble('assistant', 'Could not reach AI Concierge. Please try again.');
+    });
+}
+</script>
+{% endblock %}

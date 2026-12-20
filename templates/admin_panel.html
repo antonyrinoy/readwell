@@ -1,0 +1,212 @@
+{% extends 'base.html' %}
+{% block title %}Admin Moderation Studio — ReadWell{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="fw-bold mb-0">Admin Moderation & Analytics</h2>
+        <p class="text-muted small mb-0">Approve new readers, handle reported reviews, and publish full-length ebooks.</p>
+    </div>
+    <a href="/admin/" class="btn btn-sm btn-outline-secondary rounded-pill">Django Raw Admin</a>
+</div>
+
+<!-- Analytics Charts -->
+<div class="row g-3 mb-4">
+    <div class="col-md-7">
+        <div class="bg-editorial-card p-4 shadow-sm h-100">
+            <h6 class="fw-bold mb-3">New Reader Registrations (Last 14 Days)</h6>
+            <canvas id="regChart" height="140"></canvas>
+        </div>
+    </div>
+    <div class="col-md-5">
+        <div class="bg-editorial-card p-4 shadow-sm h-100">
+            <h6 class="fw-bold mb-3">Most Shelved Authors</h6>
+            <canvas id="authorChart" height="140"></canvas>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Pending User Approvals -->
+    <div class="col-lg-6">
+        <div class="bg-editorial-card p-4 shadow-sm h-100">
+            <h5 class="fw-bold mb-3">Pending Approvals ({{ pending_users.count }})</h5>
+            {% for u in pending_users %}
+            <div class="d-flex justify-content-between align-items-center p-2 border-bottom">
+                <div>
+                    <div class="fw-semibold small">{{ u.full_name }}</div>
+                    <div class="text-muted" style="font-size: 0.75rem;">{{ u.email }} &bull; {{ u.date_joined|date:"M d, Y" }}</div>
+                </div>
+                <div class="d-flex gap-1">
+                    <form action="{% url 'approve_user' u.id %}" method="POST">
+                        {% csrf_token %}
+                        <button class="btn btn-sm btn-success">Approve</button>
+                    </form>
+                    <form action="{% url 'deny_user' u.id %}" method="POST">
+                        {% csrf_token %}
+                        <button class="btn btn-sm btn-outline-danger">Deny</button>
+                    </form>
+                </div>
+            </div>
+            {% empty %}
+            <p class="text-muted small mb-0">No pending registration requests.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Upload Premium Ebook -->
+    <div class="col-lg-6">
+        <div class="bg-editorial-card p-4 shadow-sm h-100">
+            <h5 class="fw-bold mb-3">Publish Premium Ebook (PDF)</h5>
+            <form action="{% url 'upload_ebook' %}" method="POST" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <input type="text" name="title" class="form-control form-control-sm" placeholder="Book Title" required>
+                    </div>
+                    <div class="col-md-6">
+                        <input type="text" name="authors" class="form-control form-control-sm" placeholder="Author Name" required>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <input type="text" name="categories" class="form-control form-control-sm" placeholder="Category (e.g. Classic Literature)">
+                </div>
+                <div class="mb-2">
+                    <textarea name="description" class="form-control form-control-sm" rows="2" placeholder="Short synopsis..."></textarea>
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label small text-muted mb-1">Ebook PDF <span class="text-danger">*</span></label>
+                        <input type="file" name="ebook_file" accept="application/pdf" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small text-muted mb-1">Cover Image (Optional)</label>
+                        <input type="file" name="cover_image" accept="image/*" class="form-control form-control-sm">
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-terracotta btn-sm w-100 rounded-pill">Upload to Ebook Catalog</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Reported Reviews Queue -->
+    <div class="col-12">
+        <div class="bg-editorial-card p-4 shadow-sm">
+            <h5 class="fw-bold mb-3">Reported & Auto-Hidden Reviews ({{ reported_reviews.count }})</h5>
+            {% for rev in reported_reviews %}
+            <div class="p-3 mb-2 rounded-3 border d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <span class="badge bg-danger me-1">{{ rev.report_count }} Reports</span>
+                    {% if rev.is_hidden %}<span class="badge bg-secondary me-1">Auto-Hidden</span>{% endif %}
+                    <strong>{{ rev.user.full_name }}</strong> on <em>{{ rev.book.title }}</em>
+                    <p class="small mb-0 mt-1">{{ rev.content }}</p>
+                </div>
+                <div class="d-flex gap-2">
+                    <form action="{% url 'keep_review' rev.id %}" method="POST">
+                        {% csrf_token %}
+                        <button class="btn btn-sm btn-outline-success">Keep & Clear Reports</button>
+                    </form>
+                    <form action="{% url 'delete_review' rev.id %}" method="POST">
+                        {% csrf_token %}
+                        <button class="btn btn-sm btn-danger">Delete & Strike User</button>
+                    </form>
+                </div>
+            </div>
+            {% empty %}
+            <p class="text-muted small mb-0">No reported reviews in the queue.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Registered Readers Management -->
+    <div class="col-12">
+        <div class="bg-editorial-card p-4 shadow-sm">
+            <h5 class="fw-bold mb-3">Registered Readers ({{ all_users.count }})</h5>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Email</th>
+                            <th>Status</th>
+                            <th>Violations</th>
+                            <th class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for u in all_users %}
+                        <tr>
+                            <td>{{ u.full_name }}</td>
+                            <td class="small text-muted">{{ u.email }}</td>
+                            <td>
+                                {% if u.is_blocked %}<span class="badge bg-danger">Blocked</span>
+                                {% elif u.is_approved %}<span class="badge bg-success">Approved</span>
+                                {% else %}<span class="badge bg-warning text-dark">Pending</span>{% endif %}
+                            </td>
+                            <td>{{ u.violation_count }} / 3</td>
+                            <td class="text-end">
+                                {% if u.is_blocked %}
+                                <form action="{% url 'unblock_user' u.id %}" method="POST" class="d-inline">
+                                    {% csrf_token %}
+                                    <button class="btn btn-sm btn-outline-success">Unblock</button>
+                                </form>
+                                {% else %}
+                                <form action="{% url 'block_user' u.id %}" method="POST" class="d-inline">
+                                    {% csrf_token %}
+                                    <button class="btn btn-sm btn-outline-danger">Block</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<div id="admin-chart-data"
+     data-reg-labels='{{ reg_labels }}'
+     data-reg-values='{{ reg_data }}'
+     data-author-labels='{{ author_labels }}'
+     data-author-values='{{ author_data }}'
+     class="d-none"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+    const d = document.getElementById('admin-chart-data').dataset;
+
+    new Chart(document.getElementById('regChart'), {
+        type: 'line',
+        data: {
+            labels: JSON.parse(d.regLabels),
+            datasets: [{
+                label: 'New Users',
+                data: JSON.parse(d.regValues),
+                borderColor: '#C2410C',
+                backgroundColor: 'rgba(194, 65, 12, 0.15)',
+                fill: true,
+                tension: 0.3
+            }]
+        },
+        options: { scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+    });
+
+    new Chart(document.getElementById('authorChart'), {
+        type: 'bar',
+        data: {
+            labels: JSON.parse(d.authorLabels),
+            datasets: [{
+                label: 'Shelves',
+                data: JSON.parse(d.authorValues),
+                backgroundColor: '#15803D',
+                borderRadius: 6
+            }]
+        },
+        options: { scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+    });
+</script>
+{% endblock %}

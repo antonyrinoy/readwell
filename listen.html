@@ -1,0 +1,266 @@
+{% extends 'base.html' %}
+{% block title %}Listening: {{ book.title }} — ReadWell{% endblock %}
+
+{% block content %}
+<style>
+  .listen-transcript { height: 52vh; overflow-y: auto; padding: .5rem .25rem; }
+  .sent { display: block; padding: .35rem .75rem; margin: .15rem 0; border-left: 4px solid transparent;
+          border-radius: 8px; opacity: .4; cursor: pointer; font-size: 1.1rem; line-height: 1.7;
+          transition: opacity .25s, background-color .25s; }
+  .sent:hover { opacity: .75; }
+  .sent.active { opacity: 1; font-size: 1.2rem; background: var(--rw-surface-alt); border-left-color: var(--rw-accent); }
+  .sent mark { background: transparent; color: var(--rw-accent); font-weight: 700; padding: 0; }
+  .play-btn { width: 64px; height: 64px; font-size: 1.8rem; line-height: 1; }
+</style>
+
+<div class="bg-editorial-card p-3 mb-3 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div>
+    <a href="{% url 'premium_plans' %}" class="text-decoration-none text-muted small"><i class="bi bi-arrow-left me-1"></i>Back to Ebooks</a>
+    <h5 class="fw-bold mb-0">{{ book.title }}</h5>
+  </div>
+  <div class="d-flex align-items-center gap-2">
+    <span class="small fw-semibold">Page <span id="page-num">{{ bookmark.last_page }}</span> of <span id="page-count">--</span></span>
+    <span id="save-status" class="badge bg-success-subtle text-success">Synced</span>
+    <a href="{% url 'ebook_reader' book.id %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-book-half me-1"></i>Switch to reading</a>
+  </div>
+</div>
+
+<div id="listen-meta" class="d-none"
+     data-pdf-url="{{ book.ebook_file.url }}"
+     data-start-page="{{ bookmark.last_page }}"
+     data-start-sentence="{{ bookmark.audio_sentence }}"
+     data-bookmark-url="{% url 'save_bookmark' book.id %}"></div>
+
+<div class="bg-editorial-card p-3 shadow-sm">
+  <div id="unsupported" class="alert alert-warning d-none">Your browser can't read text aloud. Try Chrome or Edge.</div>
+  <div id="transcript" class="listen-transcript" aria-live="polite"></div>
+  <div id="status" class="text-muted small text-center my-2">Loading book…</div>
+
+  <div class="d-flex justify-content-center align-items-center gap-2 gap-md-3 mb-3">
+    <button class="btn btn-outline-secondary btn-sm" id="prev-page" title="Previous page"><i class="bi bi-chevron-double-left"></i></button>
+    <button class="btn btn-outline-secondary" id="prev-sent" title="Previous sentence"><i class="bi bi-skip-backward-fill"></i></button>
+    <button class="btn btn-terracotta rounded-circle play-btn" id="play-btn" title="Play / pause"><i class="bi bi-play-fill"></i></button>
+    <button class="btn btn-outline-secondary" id="next-sent" title="Next sentence"><i class="bi bi-skip-forward-fill"></i></button>
+    <button class="btn btn-outline-secondary btn-sm" id="next-page" title="Next page"><i class="bi bi-chevron-double-right"></i></button>
+  </div>
+
+  <div class="row g-2 small">
+    <div class="col-4"><label class="form-label mb-0 text-muted" for="speed">Speed</label>
+      <select id="speed" class="form-select form-select-sm">
+        <option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option>
+        <option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option>
+      </select></div>
+    <div class="col-5"><label class="form-label mb-0 text-muted" for="voice">Voice</label>
+      <select id="voice" class="form-select form-select-sm"></select></div>
+    <div class="col-3"><label class="form-label mb-0 text-muted" for="sleep">Sleep</label>
+      <select id="sleep" class="form-select form-select-sm">
+        <option value="0">Off</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option>
+      </select></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const meta = document.getElementById('listen-meta').dataset;
+const synth = window.speechSynthesis;
+const $ = id => document.getElementById(id);
+const transcript = $('transcript'), statusEl = $('status'), playBtn = $('play-btn');
+
+let pdfDoc = null, pageNum = 1, sentences = [], idx = 0, playing = false;
+let speakToken = 0, loadToken = 0, emptyStreak = 0, voice = null, rate = 1;
+let saveTimer = null, sleepTimer = null;
+
+function setStatus(t) { statusEl.textContent = t; }
+function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function recall(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+
+// ---------- text -> sentences ----------
+function splitSentences(text) {
+  const parts = text.match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)\s*/g) || [];
+  const out = [];
+  for (let p of parts) {
+    p = p.trim();
+    while (p.length > 240) {           // long runs get cut so the browser voice never stalls
+      let cut = p.lastIndexOf(',', 240);
+      if (cut < 80) cut = p.lastIndexOf(' ', 240);
+      if (cut < 1) cut = 240;
+      out.push(p.slice(0, cut + 1).trim());
+      p = p.slice(cut + 1).trim();
+    }
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+async function extractPage(num) {
+  const page = await pdfDoc.getPage(num);
+  const tc = await page.getTextContent();
+  let text = '';
+  for (const it of tc.items) text += it.str + (it.hasEOL ? '\n' : ' ');
+  text = text.replace(/-\n\s*/g, '').replace(/\s+/g, ' ').trim();
+  return text.length < 3 ? [] : splitSentences(text);
+}
+
+// ---------- rendering ----------
+function renderSentences() {
+  transcript.textContent = '';
+  if (!sentences.length) {
+    const p = document.createElement('p');
+    p.className = 'text-muted text-center mt-4';
+    p.textContent = 'No readable text on this page (it may be a scanned image).';
+    transcript.appendChild(p);
+    return;
+  }
+  sentences.forEach((s, i) => {
+    const span = document.createElement('span');
+    span.className = 'sent';
+    span.dataset.i = i;
+    span.textContent = s;
+    span.addEventListener('click', () => jumpTo(i));
+    transcript.appendChild(span);
+  });
+}
+function sentEl(i) { return transcript.querySelector('.sent[data-i="' + i + '"]'); }
+function setActive(i) {
+  transcript.querySelectorAll('.sent.active').forEach(el => { el.classList.remove('active'); el.textContent = sentences[+el.dataset.i]; });
+  const el = sentEl(i);
+  if (el) { el.classList.add('active'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+}
+function highlightWord(text, charIndex) {          // bonus: only fires on voices that report word boundaries
+  const el = sentEl(idx);
+  if (!el) return;
+  let end = text.indexOf(' ', charIndex);
+  if (end < 0) end = text.length;
+  el.textContent = '';
+  el.append(text.slice(0, charIndex));
+  const m = document.createElement('mark');
+  m.textContent = text.slice(charIndex, end);
+  el.append(m, text.slice(end));
+}
+function updatePlayBtn() { playBtn.innerHTML = '<i class="bi bi-' + (playing ? 'pause-fill' : 'play-fill') + '"></i>'; }
+
+// ---------- saving / syncing ----------
+function save(now) {
+  clearTimeout(saveTimer);
+  const run = () => {
+    if (!pdfDoc) return;
+    const badge = $('save-status');
+    badge.textContent = 'Saving...';
+    fetch(meta.bookmarkUrl, {
+      method: 'POST', keepalive: true,
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrf() },
+      body: JSON.stringify({ last_page: pageNum, total_pages: pdfDoc.numPages, audio_sentence: idx })
+    }).then(() => { badge.textContent = 'Saved'; }).catch(() => { badge.textContent = 'Offline'; });
+  };
+  if (now) run(); else saveTimer = setTimeout(run, 4000);
+}
+
+// ---------- speech ----------
+function speakCurrent() {
+  synth.cancel();
+  const my = ++speakToken;
+  if (idx >= sentences.length) return advancePage();
+  const text = sentences[idx];
+  const u = new SpeechSynthesisUtterance(text);
+  if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = 'en-US'; }
+  u.rate = rate;
+  u.onboundary = e => { if (my === speakToken && e.name !== 'sentence') highlightWord(text, e.charIndex); };
+  u.onend = () => {
+    if (my !== speakToken || !playing) return;
+    idx++; save(false);
+    if (idx >= sentences.length) advancePage(); else { setActive(idx); speakCurrent(); }
+  };
+  u.onerror = e => {
+    if (my !== speakToken || e.error === 'interrupted' || e.error === 'canceled') return;
+    playing = false; updatePlayBtn(); setStatus('Voice problem (' + e.error + '). Try another voice.');
+  };
+  setActive(idx);
+  setTimeout(() => { if (my === speakToken) synth.speak(u); }, 30);   // avoids Chrome swallowing speak() right after cancel()
+}
+
+function play() { if (!sentences.length && !pdfDoc) return; playing = true; updatePlayBtn(); setStatus('Playing'); speakCurrent(); }
+function pause(msg) {
+  playing = false; speakToken++; synth.cancel(); updatePlayBtn();
+  setStatus(msg || 'Paused. Press play to continue from here.'); save(true);
+}
+
+async function goPage(num, startIdx) {
+  const my = ++loadToken;
+  setStatus('Loading page ' + num + '…');
+  const s = await extractPage(num);
+  if (my !== loadToken) return;
+  pageNum = num; sentences = s;
+  idx = startIdx === -1 ? Math.max(0, s.length - 1) : Math.min(startIdx, Math.max(0, s.length - 1));
+  $('page-num').textContent = num;
+  renderSentences();
+  if (s.length) { emptyStreak = 0; setActive(idx); } else { emptyStreak++; }
+  save(true);
+  if (playing) {
+    if (s.length) { setStatus('Playing'); speakCurrent(); }
+    else if (emptyStreak >= 3) pause('Several pages in a row have no readable text, so I stopped.');
+    else advancePage();
+  } else {
+    setStatus(s.length ? 'Ready. Press play.' : 'No readable text on this page.');
+  }
+}
+function advancePage() {
+  if (pageNum >= pdfDoc.numPages) { pause('You reached the end of the book.'); return; }
+  goPage(pageNum + 1, 0);
+}
+function jumpTo(i) { idx = i; save(false); if (playing) speakCurrent(); else setActive(i); }
+
+// ---------- controls ----------
+playBtn.onclick = () => (playing ? pause() : play());
+$('next-sent').onclick = () => (idx + 1 < sentences.length ? jumpTo(idx + 1) : (pageNum < pdfDoc.numPages && goPage(pageNum + 1, 0)));
+$('prev-sent').onclick = () => (idx > 0 ? jumpTo(idx - 1) : (pageNum > 1 && goPage(pageNum - 1, -1)));
+$('next-page').onclick = () => pageNum < pdfDoc.numPages && goPage(pageNum + 1, 0);
+$('prev-page').onclick = () => pageNum > 1 && goPage(pageNum - 1, 0);
+
+$('speed').onchange = e => { rate = parseFloat(e.target.value); store('rw_rate', rate); if (playing) speakCurrent(); };
+$('voice').onchange = e => {
+  voice = synth.getVoices().find(v => v.voiceURI === e.target.value) || null;
+  store('rw_voice', e.target.value); if (playing) speakCurrent();
+};
+$('sleep').onchange = e => {
+  clearTimeout(sleepTimer);
+  const mins = parseInt(e.target.value, 10);
+  if (mins) sleepTimer = setTimeout(() => pause('Sleep timer ended.'), mins * 60000);
+};
+
+function loadVoices() {
+  const all = synth.getVoices();
+  if (!all.length) return;
+  const english = all.filter(v => v.lang.toLowerCase().startsWith('en'));
+  const list = english.length ? english : all;
+  const sel = $('voice'); sel.textContent = '';
+  list.forEach(v => { const o = document.createElement('option'); o.value = v.voiceURI; o.textContent = v.name + ' (' + v.lang + ')'; sel.appendChild(o); });
+  const saved = recall('rw_voice');
+  const pick = list.find(v => v.voiceURI === saved) || list.find(v => v.default) || list[0];
+  voice = pick; sel.value = pick.voiceURI;
+}
+
+// ---------- start ----------
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(true); });
+window.addEventListener('pagehide', () => save(true));
+
+if (!synth) {
+  $('unsupported').classList.remove('d-none'); setStatus('');
+} else {
+  rate = parseFloat(recall('rw_rate')) || 1; $('speed').value = String(rate);
+  loadVoices(); synth.onvoiceschanged = loadVoices;
+  pdfjsLib.getDocument(meta.pdfUrl).promise.then(doc => {
+    pdfDoc = doc;
+    $('page-count').textContent = doc.numPages;
+    let start = parseInt(meta.startPage, 10) || 1;
+    if (start > doc.numPages) start = 1;
+    return goPage(start, parseInt(meta.startSentence, 10) || 0);
+  }).then(() => {
+    if (sentences.length) setStatus('Ready to resume at page ' + pageNum + ', sentence ' + (idx + 1) + '. Press play.');
+  }).catch(() => setStatus('Could not open this book. Make sure you are logged in as a premium member.'));
+}
+</script>
+{% endblock %}

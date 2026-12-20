@@ -1,0 +1,27 @@
+{# One recommendation card. Expects `item` = {book, match, reasons} #}
+<div class="col rw-rec" data-book-id="{{ item.book.id }}">
+    <div class="book-card h-100 d-flex flex-column" style="cursor: pointer;" onclick="openBookPopup('{{ item.book.google_books_id }}')">
+        <div class="book-cover-wrap position-relative">
+            {% if item.book.display_cover %}
+                <img src="{{ item.book.display_cover }}" alt="{{ item.book.title }}">
+            {% else %}
+                <div class="w-100 h-100 d-flex align-items-center justify-content-center p-2 text-center small text-muted">{{ item.book.title }}</div>
+            {% endif %}
+            {% if item.match %}<span class="rec-match" title="How well this fits your taste">{{ item.match }}% match</span>{% endif %}
+            <button type="button" class="rec-dismiss" title="Not interested" aria-label="Not interested"
+                    onclick="event.stopPropagation(); hideRec({{ item.book.id }}, this)"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="p-2 flex-grow-1 d-flex flex-column">
+            <div class="fw-semibold small text-truncate" title="{{ item.book.title }}">{{ item.book.title }}</div>
+            <div class="text-muted text-truncate" style="font-size: 0.75rem;">{{ item.book.authors }}</div>
+            {% if item.reasons %}
+            <div class="rec-reason mt-2" title="{% for kind, text in item.reasons %}{{ text }}{% if not forloop.last %} · {% endif %}{% endfor %}">
+                {% with first=item.reasons.0 %}
+                <i class="bi {% if first.0 == 'book' %}bi-bookmark-heart{% elif first.0 == 'search' %}bi-search{% elif first.0 == 'crowd' %}bi-people{% elif first.0 == 'author' %}bi-feather{% elif first.0 == 'genre' %}bi-tags{% elif first.0 == 'surprise' %}bi-dice-5{% else %}bi-star{% endif %}"></i>
+                <span>{{ first.1 }}</span>
+                {% endwith %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>

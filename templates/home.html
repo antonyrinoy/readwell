@@ -1,0 +1,193 @@
+{% extends 'base.html' %}
+{% block title %}Discover — ReadWell{% endblock %}
+{% block extra_head %}{% load static %}<link rel="stylesheet" href="{% static 'css/recs.css' %}">{% endblock %}
+
+{% block content %}
+<!-- Hero Banner -->
+<div class="bg-editorial-card p-4 p-md-5 mb-4 shadow-sm">
+    <div class="row align-items-center g-4">
+        <div class="col-lg-8">
+            <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis mb-2 px-3 py-2">
+                <i class="bi bi-stars me-1"></i>Curated Discovery Engine
+            </span>
+            <h1 class="display-6 fw-bold mb-2">Find your next unforgettable read, <span class="rw-gradient-text">{{ user.full_name }}</span>.</h1>
+            <p class="text-muted mb-4">Track your reading shelves, explore community reviews, or ask our Gemini Literary Concierge for mood-based recommendations.</p>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% url 'explore' %}" class="btn btn-terracotta rounded-pill px-4"><i class="bi bi-compass me-1"></i>Advanced Search</a>
+                <a href="{% url 'ai_concierge' %}" class="btn btn-outline-secondary rounded-pill px-4"><i class="bi bi-chat-dots me-1"></i>Ask AI Concierge</a>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="p-3 rounded-4 border" style="background-color: var(--rw-surface-alt);">
+                <div class="small text-muted fw-semibold mb-2">QUICK GENRE JUMP</div>
+                <div class="d-flex flex-wrap gap-1">
+                    {% for cat in "Fiction,Science,Mystery,History,Technology,Biography,Poetry"|cut:"," %}
+                    {% endfor %}
+                    <a href="?category=Fiction" class="btn btn-sm {% if category == 'Fiction' %}btn-terracotta{% else %}btn-outline-secondary{% endif %} rounded-pill">Fiction</a>
+                    <a href="?category=Science" class="btn btn-sm {% if category == 'Science' %}btn-terracotta{% else %}btn-outline-secondary{% endif %} rounded-pill">Science</a>
+                    <a href="?category=Mystery" class="btn btn-sm {% if category == 'Mystery' %}btn-terracotta{% else %}btn-outline-secondary{% endif %} rounded-pill">Mystery</a>
+                    <a href="?category=History" class="btn btn-sm {% if category == 'History' %}btn-terracotta{% else %}btn-outline-secondary{% endif %} rounded-pill">History</a>
+                    <a href="?category=Technology" class="btn btn-sm {% if category == 'Technology' %}btn-terracotta{% else %}btn-outline-secondary{% endif %} rounded-pill">Technology</a>
+                    <a href="?category=Biography" class="btn btn-sm {% if category == 'Biography' %}btn-terracotta{% else %}btn-outline-secondary{% endif %} rounded-pill">Biography</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Personalised recommendations (shelves + reviews + searches + views + similar readers) -->
+<div id="rw-recs-wrap">{% include '_recommendations.html' %}</div>
+
+<!-- Premium Ebooks Strip (if any uploaded by Admin) -->
+{% if ebooks %}
+<section class="mb-5">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4 class="fw-bold mb-0"><i class="bi bi-gem text-warning me-2"></i>ReadWell Originals & Full Ebooks</h4>
+        <a href="{% url 'premium_plans' %}" class="btn btn-sm btn-outline-warning rounded-pill">View All Ebooks</a>
+    </div>
+    <div class="row row-cols-2 row-cols-sm-3 row-cols-md-6 g-3">
+        {% for book in ebooks %}
+        <div class="col">
+            <div class="book-card h-100 d-flex flex-column" style="cursor: pointer;" onclick="openBookPopup('{{ book.google_books_id }}')">
+                <div class="book-cover-wrap position-relative">
+                    <span class="badge bg-warning text-dark position-absolute top-0 end-0 m-2" style="z-index: 2;">PDF</span>
+                    {% if book.display_cover %}
+                        <img src="{{ book.display_cover }}" alt="{{ book.title }}">
+                    {% else %}
+                        <div class="w-100 h-100 d-flex flex-column justify-content-between p-3 text-white"
+                             style="background: linear-gradient(145deg, #7C2D12 0%, #C2410C 55%, #1E293B 100%);">
+                            <span class="small text-uppercase opacity-75" style="letter-spacing: .08em; font-size: .65rem;">ReadWell Edition</span>
+                            <div class="my-auto">
+                                <div class="fw-bold" style="font-family: Georgia, serif; font-size: .95rem; line-height: 1.25;">{{ book.title }}</div>
+                                <div class="small opacity-75 mt-1" style="font-size: .75rem;">{{ book.authors }}</div>
+                            </div>
+                            <div class="border-top border-light border-opacity-25 pt-1 small opacity-75" style="font-size: .65rem;">Full-Length Ebook</div>
+                        </div>
+                    {% endif %}
+                </div>
+                <div class="p-2">
+                    <div class="fw-semibold small text-truncate">{{ book.title }}</div>
+                    <div class="text-muted text-truncate" style="font-size: 0.75rem;">{{ book.authors }}</div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+
+<!-- Live Genre Discovery Feed with Load More -->
+<section>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4 class="fw-bold mb-0">Trending in <span class="text-terracotta">{{ category }}</span></h4>
+    </div>
+
+    <div id="feed-grid" class="row row-cols-2 row-cols-sm-3 row-cols-md-6 g-3">
+        {% for book in books %}
+        <div class="col">
+            <div class="book-card h-100 d-flex flex-column" style="cursor: pointer;" onclick="openBookPopup('{{ book.google_books_id }}')">
+                <div class="book-cover-wrap">
+                    <img src="{{ book.cover_url|default:'https://via.placeholder.com/200x300?text=No+Cover' }}" alt="{{ book.title }}">
+                </div>
+                <div class="p-2 flex-grow-1 d-flex flex-column justify-content-between">
+                    <div class="fw-semibold small text-truncate" title="{{ book.title }}">{{ book.title }}</div>
+                    <div class="d-flex justify-content-between align-items-center mt-1">
+                        <span class="text-muted text-truncate" style="font-size: 0.75rem; max-width: 75%;">{{ book.authors }}</span>
+                        {% if book.average_rating %}<span class="badge bg-secondary-subtle text-body" style="font-size: 0.65rem;">★ {{ book.average_rating }}</span>{% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% empty %}
+        <div class="col-12 text-center py-5 text-muted">No books loaded. Check your internet connection or Google Books API key.</div>
+        {% endfor %}
+    </div>
+
+    <div class="text-center mt-4">
+        <button id="load-more-btn" class="btn btn-outline-secondary rounded-pill px-4" data-page="1" onclick="loadMoreHome()">
+            Load More {{ category }} Books
+        </button>
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+<script>
+// ---- Recommendations ----
+function swapRecs(html) {
+    document.getElementById('rw-recs-wrap').innerHTML = html;
+    initRecs();
+}
+function refreshRecs(shuffle) {
+    const box = document.getElementById('rw-recs');
+    if (box) box.classList.add('rec-loading');
+    return fetch("{% url 'recommendations_fragment' %}" + (shuffle ? '?refresh=1' : ''))
+        .then(r => r.text()).then(swapRecs)
+        .catch(() => { if (box) box.classList.remove('rec-loading'); });
+}
+function shuffleRecs(btn) {
+    btn.disabled = true;
+    btn.querySelector('i').classList.add('spin-once');
+    refreshRecs(true);
+}
+function hideRec(bookId, btn) {
+    const card = btn.closest('.rw-rec');
+    card.classList.add('rec-leaving');
+    fetch("{% url 'recommendations_hide' %}", {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrf() },
+        body: JSON.stringify({ book_id: bookId })
+    })
+    .then(r => { if (!r.ok) throw new Error(); setTimeout(() => card.remove(), 380); })
+    .catch(() => card.classList.remove('rec-leaving'));
+}
+function initRecs() {
+    const box = document.getElementById('rw-recs');
+    if (box && box.dataset.needsExpand === '1' && !window.__rwExpandTried) {
+        window.__rwExpandTried = true;
+        fetch("{% url 'recommendations_expand' %}", { method: 'POST', headers: { 'X-CSRFToken': getCsrf() } })
+            .then(r => r.json())
+            .then(d => { if (d.added > 0) refreshRecs(false); })
+            .catch(() => {});
+    }
+}
+document.addEventListener('DOMContentLoaded', initRecs);
+
+function loadMoreHome() {
+    const btn = document.getElementById('load-more-btn');
+    const page = btn.getAttribute('data-page');
+    btn.disabled = true;
+    btn.innerText = 'Loading...';
+
+    fetch(`?category={{ category|urlencode }}&page=${page}`, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    })
+    .then(r => r.json())
+    .then(data => {
+        const grid = document.getElementById('feed-grid');
+        data.books.forEach(b => {
+            const cover = b.cover_url || 'https://via.placeholder.com/200x300?text=No+Cover';
+            const ratingBadge = b.average_rating ? `<span class="badge bg-secondary-subtle text-body" style="font-size: 0.65rem;">★ ${b.average_rating}</span>` : '';
+            grid.insertAdjacentHTML('beforeend', `
+                <div class="col">
+                    <div class="book-card h-100 d-flex flex-column" style="cursor: pointer;" onclick="openBookPopup('${b.google_books_id}')">
+                        <div class="book-cover-wrap"><img src="${cover}" alt="${b.title}"></div>
+                        <div class="p-2 flex-grow-1 d-flex flex-column justify-content-between">
+                            <div class="fw-semibold small text-truncate">${b.title}</div>
+                            <div class="d-flex justify-content-between align-items-center mt-1">
+                                <span class="text-muted text-truncate" style="font-size: 0.75rem; max-width: 75%;">${b.authors}</span>
+                                ${ratingBadge}
+                            </div>
+                        </div>
+                    </div>
+                </div>`);
+        });
+        btn.setAttribute('data-page', data.next_page);
+        btn.disabled = false;
+        btn.innerText = 'Load More {{ category }} Books';
+    });
+}
+</script>
+{% endblock %}

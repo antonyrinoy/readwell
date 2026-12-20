@@ -1,0 +1,97 @@
+<style>
+  /* PDF.js text layer (invisible, selectable text over the canvas) */
+  #page-wrap { position: relative; display: inline-block; }
+  .textLayer { position: absolute; text-align: initial; inset: 0; overflow: hidden; opacity: 0.25; line-height: 1;
+               -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; z-index: 2; }
+  .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+  .textLayer span.markedContent { top: 0; height: 0; }
+  .textLayer ::selection { background: var(--rw-accent, #C2410C); }
+
+  #dict-pop { position: fixed; z-index: 2000; width: min(92vw, 360px); max-height: 60vh; overflow-y: auto; display: none;
+              background: var(--rw-surface, #fff); color: var(--rw-text, #1E293B); border: 1px solid var(--rw-border, rgba(0,0,0,.15));
+              border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.25); padding: .9rem 1rem; font-size: .92rem; }
+  #dict-pop .dw { font-family: Georgia, serif; font-size: 1.25rem; font-weight: 700; }
+  #dict-pop .dp { color: var(--rw-muted, #64748B); margin-left: .5rem; }
+  #dict-pop .pos { font-style: italic; color: var(--rw-accent, #C2410C); margin-top: .6rem; }
+  #dict-pop ol { padding-left: 1.2rem; margin: .2rem 0 0; }
+  #dict-pop .ex { color: var(--rw-muted, #64748B); font-size: .85rem; }
+  #dict-pop .x { position: absolute; top: .35rem; right: .6rem; border: 0; background: none; font-size: 1.3rem; color: var(--rw-muted, #64748B); cursor: pointer; }
+  #dict-pop .snd { border: 0; background: none; color: var(--rw-accent, #C2410C); cursor: pointer; padding: 0 .25rem; }
+</style>
+<div id="dict-pop" role="dialog" aria-label="Dictionary"></div>
+<script>
+(function () {
+  const pop = document.getElementById('dict-pop');
+  const cache = new Map();
+  let timer = null, lastWord = '';
+  const WORD = /^[A-Za-z][A-Za-z'’-]{0,39}$/;
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  function hide() { pop.style.display = 'none'; lastWord = ''; }
+
+  function place(rect) {
+    pop.style.display = 'block';
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    let left = Math.min(Math.max(8, rect.left + rect.width / 2 - w / 2), window.innerWidth - w - 8);
+    let top = rect.bottom + 8;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, rect.top - h - 8);   // flip above if no room below
+    pop.style.left = left + 'px'; pop.style.top = top + 'px';
+  }
+
+  function render(data, rect) {
+    pop.textContent = '';
+    const close = el('button', 'x', '×'); close.setAttribute('aria-label', 'Close'); close.onclick = hide; pop.appendChild(close);
+    if (!data || !data.found) {
+      pop.appendChild(el('div', 'dw', (data && data.word) || lastWord));
+      pop.appendChild(el('p', 'text-muted mb-0 mt-1', (data && data.error) || 'No definition found for this word.'));
+      return place(rect);
+    }
+    const head = el('div'); head.appendChild(el('span', 'dw', data.word));
+    if (data.phonetic) head.appendChild(el('span', 'dp', data.phonetic));
+    if (data.audio) { const b = el('button', 'snd', '🔊'); b.setAttribute('aria-label', 'Play pronunciation'); b.onclick = () => new Audio(data.audio).play().catch(() => {}); head.appendChild(b); }
+    pop.appendChild(head);
+    data.meanings.forEach(m => {
+      pop.appendChild(el('div', 'pos', m.pos));
+      const ol = el('ol');
+      m.definitions.forEach(d => {
+        const li = el('li', null, d.definition);
+        if (d.example) li.appendChild(el('div', 'ex', '“' + d.example + '”'));
+        ol.appendChild(li);
+      });
+      pop.appendChild(ol);
+    });
+    place(rect);
+  }
+
+  async function lookup(word, rect) {
+    lastWord = word;
+    pop.textContent = 'Looking up “' + word + '”…'; place(rect);
+    const key = word.toLowerCase();
+    try {
+      let data = cache.get(key);
+      if (!data) {
+        const res = await fetch("{% url 'dictionary_lookup' %}?word=" + encodeURIComponent(word), { credentials: 'same-origin' });
+        data = await res.json(); cache.set(key, data);
+      }
+      if (lastWord === word) render(data, rect);
+    } catch (e) { render({ found: false, word: word, error: 'Could not reach the dictionary. Check your connection.' }, rect); }
+  }
+
+  function onSelection() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+      const word = sel.toString().trim();
+      const node = sel.anchorNode && (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode);
+      if (!node || !node.closest('[data-dict-scope]') || !WORD.test(word)) return;
+      try { if (typeof playing !== 'undefined' && playing && typeof pause === 'function') pause('Paused for the dictionary.'); } catch (e) {}
+      lookup(word.replace(/[’]/g, "'"), sel.getRangeAt(0).getBoundingClientRect());
+    }, 450);
+  }
+
+  document.addEventListener('selectionchange', onSelection);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+  document.addEventListener('mousedown', e => { if (!pop.contains(e.target)) hide(); });
+})();
+</script>

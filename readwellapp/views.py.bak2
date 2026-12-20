@@ -1,0 +1,874 @@
+from django.http import FileResponse, Http404, HttpResponseForbidden
+from pathlib import Path
+import json
+import random
+from datetime import timedelta
+from django.conf import settings
+from django.utils import timezone
+from django.shortcuts import render, redirect, get_object_or_404
+from django.http import JsonResponse
+from django.urls import reverse
+from django.contrib.auth import login, authenticate, update_session_auth_hash
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import PasswordChangeForm
+from django.views.decorators.http import require_POST
+from django.contrib import messages
+from django.db.models import Count, Q
+from django.db.models.functions import TruncDay, TruncMonth
+from .models import (
+    User, Book, SearchLog, UserBook, Review, ReviewComment,
+    ReviewReport, Notification, Subscription, ReadingBookmark, UserAchievement
+)
+from .services import (
+    search_and_cache_books, get_or_fetch_book, get_recommended_books,
+    ask_ai_concierge, get_razorpay_client
+)
+
+ALL_CATEGORIES = ['Fiction', 'Science', 'History', 'Mystery', 'Poetry', 'Biography', 'Technology', 'Travel', 'Self-Help']
+
+
+def _is_user_premium(user):
+    sub, _ = Subscription.objects.get_or_create(user=user)
+    was_active = sub.is_premium
+    active = sub.check_active()
+    if was_active and not active:
+        Notification.objects.create(
+            recipient=user,
+            message="Your ReadWell Premium subscription has expired. Renew anytime from your account.",
+            link="/premium/"
+        )
+    elif active and sub.end_date and (sub.end_date - timezone.now()).days <= 3:
+        msg = f"Your Premium subscription expires in {max(1, (sub.end_date - timezone.now()).days)} day(s)."
+        if not Notification.objects.filter(recipient=user, message=msg).exists():
+            Notification.objects.create(recipient=user, message=msg, link="/premium/")
+    return active
+
+
+def _serialize_books(books):
+    return [
+        {
+            'id': b.id,
+            'google_books_id': b.google_books_id,
+            'title': b.title,
+            'authors': b.authors,
+            'categories': b.categories,
+            'cover_url': b.cover_url or '',
+            'published_year': b.published_year,
+            'average_rating': b.average_rating,
+            'is_premium_ebook': b.is_premium_ebook and bool(b.ebook_file),
+        }
+        for b in books
+    ]
+
+
+# --- AUTHENTICATION ---
+
+def register_request(request):
+    if request.method == "POST":
+        email = request.POST.get('email', '').strip().lower()
+        full_name = request.POST.get('full_name', '').strip()
+        password = request.POST.get('password', '')
+        confirm_password = request.POST.get('confirm_password', '')
+
+        if not email or not full_name or len(password) < 6:
+            messages.error(request, "Please fill all fields (password must be at least 6 characters).")
+            return redirect('register')
+
+        if password != confirm_password:
+            messages.error(request, "Passwords do not match.")
+            return redirect('register')
+
+        if User.objects.filter(email=email).exists():
+            messages.error(request, "This email is already registered.")
+            return redirect('register')
+
+        base_username = email.split('@')[0]
+        username = base_username
+        counter = 1
+        while User.objects.filter(username=username).exists():
+            username = f"{base_username}{counter}"
+            counter += 1
+
+        user = User.objects.create_user(
+            username=username, email=email, full_name=full_name, password=password
+        )
+        user.is_approved = False
+        user.save()
+
+        messages.success(request, "Account requested! Please wait for admin approval.")
+        return redirect('login')
+    return render(request, 'register.html')
+
+
+def login_view(request):
+    if request.method == "POST":
+        email = request.POST.get('email', '').strip().lower()
+        password = request.POST.get('password', '')
+        existing_user = User.objects.filter(email=email).first()
+
+        if existing_user and existing_user.is_blocked:
+            messages.error(request, "Your account is blocked due to policy violations.")
+            return render(request, 'login.html')
+
+        user = authenticate(request, username=email, password=password)
+        if user is not None:
+            if user.is_staff:
+                login(request, user)
+                return redirect('admin_panel')
+            elif user.is_approved:
+                login(request, user)
+                _is_user_premium(user)
+                return redirect('home')
+            else:
+                messages.error(request, "Your account is pending admin approval.")
+        else:
+            messages.error(request, "Invalid email or password.")
+    return render(request, 'login.html')
+
+
+# --- DISCOVERY & HOME FEED ---
+
+@login_required
+def home(request):
+    category = request.GET.get('category') or random.choice(['Fiction', 'Science', 'Mystery', 'History', 'Technology'])
+    try:
+        page = int(request.GET.get('page', 0))
+    except ValueError:
+        page = 0
+
+    books = search_and_cache_books(f"subject:{category}", max_results=18, start_index=page * 18)
+
+    if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+        return JsonResponse({'books': _serialize_books(books), 'category': category, 'next_page': page + 1})
+
+    recommended_books = get_recommended_books(request.user, limit=6)
+    ebooks = Book.objects.filter(is_premium_ebook=True).exclude(ebook_file='')[:6]
+
+    return render(request, 'home.html', {
+        'books': books,
+        'category': category,
+        'recommended_books': recommended_books,
+        'ebooks': ebooks,
+    })
+
+
+@login_required
+def explore(request):
+    q_text = request.GET.get('q', '').strip()
+    category = request.GET.get('category', '').strip()
+    author = request.GET.get('author', '').strip()
+    year = request.GET.get('year', '').strip()
+    language = request.GET.get('language', '').strip()
+    min_rating = request.GET.get('rating', '').strip()
+    sort_by = request.GET.get('sort', 'relevance')
+
+    try:
+        page = int(request.GET.get('page', 0))
+    except ValueError:
+        page = 0
+
+    books = []
+    has_filters = any([q_text, category, author, year, language, min_rating])
+
+    if has_filters:
+        if q_text and page == 0:
+            SearchLog.objects.create(user=request.user, query=q_text)
+
+        if q_text.isdigit() and len(q_text) in (10, 13):
+            api_query = f"isbn:{q_text}"
+        else:
+            parts = []
+            if q_text:
+                parts.append(q_text)
+            if category:
+                parts.append(f"subject:{category}")
+            if author:
+                parts.append(f"inauthor:{author}")
+            api_query = " ".join(parts) or "subject:Fiction"
+
+        # 1. Fetch live results from Google Books (and cache them in SQLite)
+        live_books = search_and_cache_books(api_query, max_results=24, start_index=page * 24)
+
+        # 2. On page 0, also pull matching books already cached in SQLite (especially reviewed ones!)
+        merged = {}
+        if page == 0:
+            local_qs = Book.objects.annotate(review_count=Count('reviews'))
+            if q_text:
+                if q_text.isdigit() and len(q_text) in (10, 13):
+                    local_qs = local_qs.filter(isbn_13__icontains=q_text)
+                else:
+                    local_qs = local_qs.filter(
+                        Q(title__icontains=q_text) | Q(authors__icontains=q_text)
+                    )
+            if category:
+                local_qs = local_qs.filter(categories__icontains=category)
+            if author:
+                local_qs = local_qs.filter(authors__icontains=author)
+            if year:
+                local_qs = local_qs.filter(published_year__icontains=year)
+
+            # Put reviewed books first so community discussions are always discoverable
+            for b in local_qs.order_by('-review_count', '-cached_at')[:30]:
+                merged[b.google_books_id] = b
+
+        for b in live_books:
+            if b.google_books_id not in merged:
+                merged[b.google_books_id] = b
+
+        books = list(merged.values())
+
+        # Apply fine-grained filters across the merged list
+        if year:
+            books = [b for b in books if year in (b.published_year or '')]
+        if language:
+            books = [b for b in books if (b.language or '').lower() == language.lower()]
+        if min_rating:
+            try:
+                r_val = float(min_rating)
+                books = [b for b in books if b.average_rating >= r_val]
+            except ValueError:
+                pass
+
+        # Sorting
+        if sort_by == 'title':
+            books.sort(key=lambda b: b.title.lower())
+        elif sort_by == 'author':
+            books.sort(key=lambda b: b.authors.lower())
+        elif sort_by == 'year':
+            books.sort(key=lambda b: b.published_year or '0', reverse=True)
+        elif sort_by == 'rating':
+            books.sort(key=lambda b: b.average_rating, reverse=True)
+
+    if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+        return JsonResponse({'books': _serialize_books(books), 'next_page': page + 1})
+
+    return render(request, 'explore.html', {
+        'categories': ALL_CATEGORIES,
+        'books': books,
+        'has_filters': has_filters,
+        'q_text': q_text,
+        'selected_category': category,
+        'author_filter': author,
+        'year_filter': year,
+        'language_filter': language,
+        'rating_filter': min_rating,
+        'sort_by': sort_by,
+    })
+
+
+@login_required
+def book_detail_api(request, google_books_id):
+    """Server-side proxy endpoint for the Book Modal (keeps API keys hidden & loads cached reviews/comments)."""
+    book = get_or_fetch_book(google_books_id)
+    if not book:
+        return JsonResponse({'error': 'Book not found'}, status=404)
+
+    user_entry = UserBook.objects.filter(user=request.user, book=book).first()
+
+    # Match reviews across all Google Books editions of the same title & author (or ISBN-13)
+    primary_author = (book.authors or '').split(',')[0].strip()
+    edition_filter = Q(book=book) | (Q(book__title__iexact=book.title.strip()) & Q(book__authors__icontains=primary_author))
+    if book.isbn_13:
+        edition_filter |= Q(book__isbn_13=book.isbn_13)
+
+    reviews = (
+        Review.objects.filter(edition_filter, is_hidden=False)
+        .select_related('user', 'book')
+        .prefetch_related('comments__user', 'comments__replies__user')
+        .distinct()
+        .order_by('-created_at')
+    )
+
+    reviews_data = []
+    for r in reviews:
+        top_comments = [
+            {
+                'id': c.id,
+                'user': c.user.full_name,
+                'username': c.user.username,
+                'content': c.content,
+                'created_at': c.created_at.strftime('%b %d, %Y'),
+                'replies': [
+                    {
+                        'id': rep.id,
+                        'user': rep.user.full_name,
+                        'username': rep.user.username,
+                        'content': rep.content,
+                        'created_at': rep.created_at.strftime('%b %d, %Y'),
+                    }
+                    for rep in c.replies.all().order_by('created_at')
+                ]
+            }
+            for c in r.comments.filter(parent__isnull=True).order_by('created_at')
+        ]
+        reviews_data.append({
+            'id': r.id,
+            'user': r.user.full_name,
+            'username': r.user.username,
+            'rating': r.rating,
+            'content': r.content,
+            'created_at': r.created_at.strftime('%b %d, %Y'),
+            'is_owner': r.user_id == request.user.id,
+            'comments': top_comments,
+        })
+
+    return JsonResponse({
+        'id': book.id,
+        'google_books_id': book.google_books_id,
+        'title': book.title,
+        'authors': book.authors,
+        'categories': book.categories,
+        'description': book.description or 'No description available.',
+        'cover_url': book.cover_url or '',
+        'published_year': book.published_year or 'Unknown',
+        'isbn_13': book.isbn_13 or 'N/A',
+        'page_count': book.page_count,
+        'average_rating': book.average_rating,
+        'has_ebook': book.is_premium_ebook and bool(book.ebook_file),
+        'is_premium_user': _is_user_premium(request.user),
+        'shelf_status': user_entry.status if user_entry else None,
+        'is_favorite': user_entry.is_favorite if user_entry else False,
+        'reviews': reviews_data,
+    })
+
+
+# --- LIBRARY & READING TRACKING ---
+
+@login_required
+def my_library(request):
+    tab = request.GET.get('status', 'CR')
+    if tab == 'FAV':
+        entries = UserBook.objects.filter(user=request.user, is_favorite=True).select_related('book').order_by('-updated_at')
+    else:
+        entries = UserBook.objects.filter(user=request.user, status=tab).select_related('book').order_by('-updated_at')
+
+    return render(request, 'library.html', {'entries': entries, 'current_tab': tab})
+
+
+@login_required
+@require_POST
+def add_to_library(request):
+    google_id = request.POST.get('google_books_id')
+    status = request.POST.get('status', 'TR')
+    book = get_or_fetch_book(google_id)
+    if not book:
+        messages.error(request, "Could not locate book details.")
+        return redirect(request.META.get('HTTP_REFERER', 'home'))
+
+    entry, created = UserBook.objects.get_or_create(user=request.user, book=book, defaults={'status': status})
+    if not created:
+        entry.status = status
+        if status == 'R' and not entry.finished_at:
+            entry.finished_at = timezone.now()
+        entry.save()
+        messages.success(request, f"Updated '{book.title}' shelf.")
+    else:
+        if status == 'R':
+            entry.finished_at = timezone.now()
+            entry.save()
+        messages.success(request, f"Added '{book.title}' to your library!")
+
+    return redirect(request.META.get('HTTP_REFERER', 'library'))
+
+
+@login_required
+@require_POST
+def update_library_entry(request, entry_id):
+    entry = get_object_or_404(UserBook, id=entry_id, user=request.user)
+    new_status = request.POST.get('status')
+    toggle_fav = request.POST.get('toggle_favorite')
+    current_page = request.POST.get('current_page')
+    total = entry.book.page_count
+    now = timezone.now()
+
+    # Only react to a real change, so re-saving "Read" never resets the finish date.
+    if new_status in ('TR', 'CR', 'R') and new_status != entry.status:
+        entry.status = new_status
+        if new_status == 'R':
+            entry.finished_at = now
+            if total:
+                entry.current_page = total
+        else:
+            entry.finished_at = None
+    if toggle_fav == '1':
+        entry.is_favorite = not entry.is_favorite
+    if current_page is not None and current_page.isdigit():
+        page = int(current_page)
+        if total:
+            page = min(page, total)
+        entry.current_page = page
+        if total and page >= total and entry.status != 'R':
+            entry.status, entry.finished_at = 'R', now
+        elif page > 0 and entry.status == 'TR':
+            entry.status = 'CR'
+
+    entry.save()
+    messages.success(request, f"Updated '{entry.book.title}'.")
+    return redirect(request.META.get('HTTP_REFERER', 'library'))
+
+
+@login_required
+@require_POST
+def remove_library_entry(request, entry_id):
+    entry = get_object_or_404(UserBook, id=entry_id, user=request.user)
+    title = entry.book.title
+    entry.delete()
+    messages.info(request, f"Removed '{title}' from your library.")
+    return redirect('library')
+
+
+# --- REVIEWS, COMMENTS & PUBLIC PROFILES ---
+
+@login_required
+@require_POST
+def add_review(request):
+    google_id = request.POST.get('google_books_id')
+    content = request.POST.get('content', '').strip()
+    try:
+        rating = max(1, min(5, int(request.POST.get('rating', 5))))
+    except ValueError:
+        rating = 5
+
+    book = get_or_fetch_book(google_id)
+    if book and content:
+        Review.objects.create(user=request.user, book=book, rating=rating, content=content)
+        messages.success(request, "Review published!")
+    else:
+        messages.error(request, "Review text cannot be empty.")
+    return redirect(request.META.get('HTTP_REFERER', 'home'))
+
+
+@login_required
+@require_POST
+def edit_review(request, review_id):
+    review = get_object_or_404(Review, id=review_id, user=request.user)
+    content = request.POST.get('content', '').strip()
+    rating_raw = request.POST.get('rating')
+
+    if rating_raw:
+        try:
+            review.rating = max(1, min(5, int(rating_raw)))
+        except ValueError:
+            pass
+
+    if content:
+        review.content = content
+        review.save()
+        messages.success(request, "Review updated.")
+    else:
+        messages.error(request, "Review content cannot be empty.")
+
+    return redirect('profile')
+
+
+@login_required
+@require_POST
+def delete_review(request, review_id):
+    review = get_object_or_404(Review, id=review_id)
+    if request.user.is_staff or review.user == request.user:
+        if request.user.is_staff and review.user != request.user:
+            review.user.violation_count += 1
+            if review.user.violation_count >= 3:
+                review.user.is_blocked = True
+                review.user.is_active = False
+            review.user.save()
+        review.delete()
+        messages.success(request, "Review removed.")
+    return redirect(request.META.get('HTTP_REFERER', 'profile'))
+
+
+@login_required
+@require_POST
+def report_review(request, review_id):
+    review = get_object_or_404(Review, id=review_id)
+    if review.user == request.user:
+        return JsonResponse({'success': False, 'error': 'You cannot report your own review.'}, status=400)
+
+    _, created = ReviewReport.objects.get_or_create(review=review, reported_by=request.user)
+    if not created:
+        return JsonResponse({'success': False, 'error': 'You already reported this review.'}, status=400)
+
+    return JsonResponse({'success': True, 'message': 'Review reported to moderators.'})
+
+
+@login_required
+@require_POST
+def add_comment(request, review_id):
+    review = get_object_or_404(Review, id=review_id)
+    content = request.POST.get('content', '').strip()
+    parent_id = request.POST.get('parent_id')
+    if content:
+        parent = ReviewComment.objects.filter(id=parent_id, review=review).first() if parent_id else None
+        ReviewComment.objects.create(review=review, user=request.user, parent=parent, content=content)
+        messages.success(request, "Comment added.")
+    return redirect(request.META.get('HTTP_REFERER', 'home'))
+
+
+@login_required
+def public_profile(request, username):
+    profile_user = get_object_or_404(User, username=username, is_approved=True, is_blocked=False)
+    read_books = UserBook.objects.filter(user=profile_user, status='R').select_related('book').order_by('-finished_at')
+    reviews = Review.objects.filter(user=profile_user, is_hidden=False).select_related('book').order_by('-created_at')
+    achievements = UserAchievement.objects.filter(user=profile_user).select_related('achievement')
+
+    return render(request, 'public_profile.html', {
+        'profile_user': profile_user,
+        'read_books': read_books,
+        'reviews': reviews,
+        'achievements': achievements,
+    })
+
+
+# --- PERSONAL PROFILE, STATS & NOTIFICATIONS ---
+
+@login_required
+def user_profile(request):
+    p_form = PasswordChangeForm(request.user)
+
+    if request.method == "POST":
+        if 'update_profile' in request.POST:
+            full_name = request.POST.get('full_name', '').strip()
+            bio = request.POST.get('bio', '').strip()
+            goal = request.POST.get('yearly_reading_goal', '12')
+            if full_name:
+                request.user.full_name = full_name
+            request.user.bio = bio
+            if goal.isdigit() and int(goal) > 0:
+                request.user.yearly_reading_goal = int(goal)
+            request.user.save()
+            messages.success(request, "Profile updated!")
+            return redirect('profile')
+
+        elif 'avatar' in request.FILES:
+            request.user.avatar = request.FILES['avatar']
+            request.user.save()
+            messages.success(request, "Avatar updated!")
+            return redirect('profile')
+
+        elif 'change_password' in request.POST:
+            p_form = PasswordChangeForm(request.user, request.POST)
+            if p_form.is_valid():
+                user = p_form.save()
+                update_session_auth_hash(request, user)
+                messages.success(request, "Password changed!")
+                return redirect('profile')
+
+    current_year = timezone.now().year
+    read_entries = UserBook.objects.filter(user=request.user, status='R').select_related('book')
+    read_this_year = read_entries.filter(finished_at__year=current_year).count()
+    goal = request.user.yearly_reading_goal or 12
+    goal_percent = min(100, int((read_this_year / goal) * 100))
+
+    # Genre breakdown for Chart.js
+    genre_counts = {}
+    for entry in read_entries:
+        primary_genre = (entry.book.categories or 'General').split(',')[0].strip()
+        genre_counts[primary_genre] = genre_counts.get(primary_genre, 0) + 1
+
+    # Monthly activity for Chart.js
+    monthly_qs = (
+        read_entries.filter(finished_at__year=current_year)
+        .annotate(month=TruncMonth('finished_at'))
+        .values('month')
+        .annotate(count=Count('id'))
+    )
+    month_map = {m['month'].month: m['count'] for m in monthly_qs if m['month']}
+    month_labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    month_data = [month_map.get(i, 0) for i in range(1, 13)]
+
+    user_reviews = Review.objects.filter(user=request.user).select_related('book').order_by('-created_at')
+    achievements = UserAchievement.objects.filter(user=request.user).select_related('achievement')
+    is_premium = _is_user_premium(request.user)
+
+    return render(request, 'profile.html', {
+        'p_form': p_form,
+        'read_count': read_entries.count(),
+        'read_this_year': read_this_year,
+        'goal_percent': goal_percent,
+        'user_reviews': user_reviews,
+        'achievements': achievements,
+        'is_premium': is_premium,
+        'subscription': getattr(request.user, 'subscription', None),
+        'genre_labels': json.dumps(list(genre_counts.keys()) or ['No Books Read Yet']),
+        'genre_data': json.dumps(list(genre_counts.values()) or [1]),
+        'month_labels': json.dumps(month_labels),
+        'month_data': json.dumps(month_data),
+    })
+
+
+@login_required
+@require_POST
+def mark_notifications_read(request):
+    Notification.objects.filter(recipient=request.user, is_read=False).update(is_read=True)
+    return JsonResponse({'success': True})
+
+
+# --- AI CONCIERGE ---
+
+@login_required
+def ai_concierge(request):
+    if request.method == 'POST':
+        try:
+            data = json.loads(request.body or '{}')
+        except ValueError:
+            return JsonResponse({'error': 'Invalid request.'}, status=400)
+        prompt = str(data.get('prompt', '')).strip()[:500]
+        if not prompt:
+            return JsonResponse({'error': 'Please enter a mood or book request.'}, status=400)
+        result = ask_ai_concierge(request.user, prompt)
+        return JsonResponse(result)
+    return render(request, 'ai_concierge.html')
+
+
+# --- SUBSCRIPTIONS (RAZORPAY TEST MODE) & IN-BROWSER EBOOK READER ---
+
+@login_required
+def premium_plans(request):
+    is_premium = _is_user_premium(request.user)
+    razorpay_ready = bool(settings.RAZORPAY_KEY_ID) and 'your_key' not in settings.RAZORPAY_KEY_ID
+    ebooks = Book.objects.filter(is_premium_ebook=True).exclude(ebook_file='')
+    return render(request, 'premium.html', {
+        'is_premium': is_premium,
+        'subscription': getattr(request.user, 'subscription', None),
+        'razorpay_ready': razorpay_ready,
+        'ebooks': ebooks,
+    })
+
+
+@login_required
+@require_POST
+def verify_payment(request):
+    try:
+        data = json.loads(request.body or '{}')
+    except ValueError:
+        return JsonResponse({'success': False, 'error': 'Invalid request.'}, status=400)
+    order_id = data.get('razorpay_order_id', '')
+    payment_id = data.get('razorpay_payment_id', '')
+    signature = data.get('razorpay_signature', '')
+
+    # The order must be the one created for THIS user's checkout, and each payment can be used once.
+    if not order_id or order_id != request.session.get('rzp_order_id'):
+        return JsonResponse({'success': False, 'error': 'This payment does not match your checkout.'}, status=400)
+    if not payment_id or Subscription.objects.filter(razorpay_payment_id=payment_id).exists():
+        return JsonResponse({'success': False, 'error': 'This payment was already used.'}, status=400)
+
+    try:
+        client = get_razorpay_client()
+        client.utility.verify_payment_signature({
+            'razorpay_order_id': order_id,
+            'razorpay_payment_id': payment_id,
+            'razorpay_signature': signature,
+        })
+    except Exception:
+        return JsonResponse({'success': False, 'error': 'Payment signature could not be verified.'}, status=400)
+
+    sub, _ = Subscription.objects.get_or_create(user=request.user)
+    now = timezone.now()
+    renewing = bool(sub.is_premium and sub.end_date and sub.end_date > now)
+    base = sub.end_date if renewing else now          # renewal extends from the current expiry
+    sub.is_premium = True
+    sub.razorpay_order_id = order_id
+    sub.razorpay_payment_id = payment_id
+    if not renewing:
+        sub.start_date = now
+    sub.end_date = base + timedelta(days=30)
+    sub.save()
+    request.session.pop('rzp_order_id', None)
+
+    Notification.objects.create(
+        recipient=request.user,
+        message="Premium renewed. 30 more days added." if renewing else "Welcome to ReadWell Premium! Your 30-day ebook pass is active.",
+        link="/premium/",
+    )
+    return JsonResponse({'success': True})
+
+
+@login_required
+def ebook_reader(request, book_id):
+    book = get_object_or_404(Book, id=book_id, is_premium_ebook=True)
+    if not book.ebook_file:
+        messages.error(request, "Ebook file is not available yet.")
+        return redirect('premium_plans')
+
+    if not request.user.is_staff and not _is_user_premium(request.user):
+        messages.warning(request, "Upgrade to ReadWell Premium to read full ebooks in your browser.")
+        return redirect('premium_plans')
+
+    bookmark, _ = ReadingBookmark.objects.get_or_create(user=request.user, book=book)
+    return render(request, 'reader.html', {'book': book, 'bookmark': bookmark})
+
+
+@login_required
+@require_POST
+def save_bookmark(request, book_id):
+    book = get_object_or_404(Book, id=book_id)
+    data = json.loads(request.body or '{}')
+    last_page = int(data.get('last_page', 1))
+    total_pages = int(data.get('total_pages', 1))
+
+    bookmark, _ = ReadingBookmark.objects.get_or_create(user=request.user, book=book)
+    bookmark.last_page = max(1, last_page)
+    bookmark.total_pages = max(1, total_pages)
+    bookmark.save()
+    return JsonResponse({'success': True, 'last_page': bookmark.last_page})
+
+
+# --- ADMIN PANEL & MODERATION ---
+
+@login_required
+def admin_panel(request):
+    if not request.user.is_staff:
+        return redirect('home')
+
+    today = timezone.now().date()
+    start_date = today - timedelta(days=13)
+    daily_regs = (
+        User.objects.filter(date_joined__date__gte=start_date)
+        .annotate(day=TruncDay('date_joined'))
+        .values('day')
+        .annotate(count=Count('id'))
+    )
+    reg_map = {entry['day'].date(): entry['count'] for entry in daily_regs}
+    reg_labels = [(start_date + timedelta(days=i)).strftime('%b %d') for i in range(14)]
+    reg_data = [reg_map.get(start_date + timedelta(days=i), 0) for i in range(14)]
+
+    top_authors = (
+        UserBook.objects.values('book__authors')
+        .annotate(count=Count('id'))
+        .order_by('-count')[:5]
+    )
+    author_labels = [a['book__authors'] for a in top_authors]
+    author_data = [a['count'] for a in top_authors]
+
+    reported_reviews = (
+        Review.objects.annotate(report_count=Count('reports'))
+        .filter(Q(report_count__gt=0) | Q(is_hidden=True))
+        .select_related('user', 'book')
+        .order_by('-report_count')
+    )
+
+    return render(request, 'admin_panel.html', {
+        'pending_users': User.objects.filter(is_approved=False, is_staff=False),
+        'reported_reviews': reported_reviews,
+        'all_users': User.objects.filter(is_staff=False).order_by('-date_joined'),
+        'ebooks': Book.objects.filter(is_premium_ebook=True),
+        'reg_labels': json.dumps(reg_labels),
+        'reg_data': json.dumps(reg_data),
+        'author_labels': json.dumps(author_labels),
+        'author_data': json.dumps(author_data),
+    })
+
+
+@login_required
+@require_POST
+def approve_user(request, user_id):
+    if request.user.is_staff:
+        u = get_object_or_404(User, id=user_id)
+        u.is_approved = True
+        u.save()
+        messages.success(request, f"Approved {u.full_name}.")
+    return redirect('admin_panel')
+
+
+@login_required
+@require_POST
+def deny_user(request, user_id):
+    if request.user.is_staff:
+        u = get_object_or_404(User, id=user_id)
+        u.delete()
+        messages.warning(request, "Registration request denied.")
+    return redirect('admin_panel')
+
+
+@login_required
+@require_POST
+def block_user(request, user_id):
+    if request.user.is_staff:
+        u = get_object_or_404(User, id=user_id)
+        u.is_blocked = True
+        u.is_active = False
+        u.save()
+        messages.success(request, f"Blocked {u.full_name}.")
+    return redirect('admin_panel')
+
+
+@login_required
+@require_POST
+def unblock_user(request, user_id):
+    if request.user.is_staff:
+        u = get_object_or_404(User, id=user_id)
+        u.is_blocked = False
+        u.is_active = True
+        u.violation_count = 0
+        u.save()
+        messages.success(request, f"Unblocked {u.full_name}.")
+    return redirect('admin_panel')
+
+
+@login_required
+@require_POST
+def keep_review(request, review_id):
+    if request.user.is_staff:
+        review = get_object_or_404(Review, id=review_id)
+        review.reports.all().delete()
+        review.is_hidden = False
+        review.save()
+        messages.success(request, "Reports cleared and review kept visible.")
+    return redirect('admin_panel')
+
+
+@login_required
+@require_POST
+def upload_ebook(request):
+    if not request.user.is_staff:
+        return redirect('home')
+
+    title = request.POST.get('title', '').strip()
+    authors = request.POST.get('authors', 'Public Domain').strip()
+    categories = request.POST.get('categories', 'Classic Literature').strip()
+    description = request.POST.get('description', '').strip()
+    pdf_file = request.FILES.get('ebook_file')
+
+    if title and pdf_file:
+        Book.objects.create(
+            google_books_id=f"local-ebook-{timezone.now().timestamp()}",
+            title=title,
+            authors=authors,
+            categories=categories,
+            description=description,
+            is_premium_ebook=True,
+            ebook_file=pdf_file,
+        )
+        messages.success(request, f"Uploaded '{title}' to the Premium Ebook catalog!")
+    else:
+        messages.error(request, "Title and PDF file are required.")
+    return redirect('admin_panel')
+
+
+@login_required
+@require_POST
+def create_order(request):
+    """Create a Razorpay test order only when the user actually clicks Upgrade / Renew."""
+    if not settings.RAZORPAY_KEY_ID or 'your_key' in settings.RAZORPAY_KEY_ID:
+        return JsonResponse({'error': 'Razorpay keys are not configured.'}, status=400)
+    try:
+        order = get_razorpay_client().order.create({'amount': 19900, 'currency': 'INR', 'payment_capture': 1})
+    except Exception as e:
+        print(f"[Razorpay Order Error]: {e}")
+        return JsonResponse({'error': 'Could not start checkout. Please try again.'}, status=502)
+    request.session['rzp_order_id'] = order['id']
+    return JsonResponse({'order_id': order['id'], 'amount': order['amount'], 'key': settings.RAZORPAY_KEY_ID})
+
+
+@login_required
+def protected_ebook(request, filename):
+    """Serve ebook PDFs only to premium members or staff (replaces the public /media/ebooks/ URL)."""
+    if not (request.user.is_staff or _is_user_premium(request.user)):
+        return HttpResponseForbidden("Premium membership required to read this ebook.")
+    base = (Path(settings.MEDIA_ROOT) / 'ebooks').resolve()
+    target = (base / filename).resolve()
+    if base not in target.parents or not target.is_file():
+        raise Http404("Ebook not found")
+    response = FileResponse(open(target, 'rb'), content_type='application/pdf')
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response

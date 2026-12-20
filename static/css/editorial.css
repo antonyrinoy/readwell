@@ -1,0 +1,110 @@
+:root {
+    --rw-bg: #FAF8F5;
+    --rw-surface: #FFFFFF;
+    --rw-surface-alt: #F3EFEA;
+    --rw-text: #1E293B;
+    --rw-muted: #64748B;
+    --rw-accent: #C2410C;
+    --rw-accent-hover: #9A3412;
+    --rw-sage: #15803D;
+    --rw-border: rgba(30, 41, 59, 0.1);
+}
+
+[data-bs-theme="dark"] {
+    --rw-bg: #141619;
+    --rw-surface: #1E2126;
+    --rw-surface-alt: #262A30;
+    --rw-text: #F1F5F9;
+    --rw-muted: #94A3B8;
+    --rw-accent: #EA580C;
+    --rw-accent-hover: #F97316;
+    --rw-sage: #22C55E;
+    --rw-border: rgba(255, 255, 255, 0.1);
+}
+
+body {
+    background-color: var(--rw-bg);
+    color: var(--rw-text);
+    font-family: 'Inter', sans-serif;
+    transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+h1, h2, h3, h4, .brand-serif {
+    font-family: 'Lora', serif;
+}
+
+.editorial-navbar {
+    background-color: var(--rw-surface);
+    border-bottom: 1px solid var(--rw-border);
+    backdrop-filter: blur(10px);
+}
+
+.btn-terracotta {
+    background-color: var(--rw-accent);
+    border-color: var(--rw-accent);
+    color: #fff;
+}
+
+.btn-terracotta:hover {
+    background-color: var(--rw-accent-hover);
+    border-color: var(--rw-accent-hover);
+    color: #fff;
+}
+
+.text-terracotta {
+    color: var(--rw-accent) !important;
+}
+
+.bg-editorial-card {
+    background-color: var(--rw-surface);
+    border: 1px solid var(--rw-border);
+    border-radius: 14px;
+}
+
+.book-card {
+    background-color: var(--rw-surface);
+    border: 1px solid var(--rw-border);
+    border-radius: 14px;
+    transition: transform 0.22s ease, box-shadow 0.22s ease;
+    overflow: hidden;
+}
+
+.book-card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.08);
+}
+
+.book-cover-wrap {
+    aspect-ratio: 2 / 3;
+    background-color: var(--rw-surface-alt);
+    overflow: hidden;
+    position: relative;
+}
+
+.book-cover-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.nav-pill-link {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    color: var(--rw-text);
+    font-weight: 500;
+    padding: 0.45rem 0.75rem;
+    border-radius: 999px;
+    text-decoration: none;
+    transition: background-color 0.2s, color 0.2s;
+}
+
+.nav-pill-link:hover, .nav-pill-link.active {
+    background-color: rgba(194, 65, 12, 0.12);
+    color: var(--rw-accent);
+}
+
+.profile-dropdown:hover .dropdown-menu {
+    display: block;
+    margin-top: 0;
+}

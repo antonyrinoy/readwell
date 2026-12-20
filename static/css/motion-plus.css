@@ -1,0 +1,73 @@
+/* =========================================================
+   ReadWell — motion layer, part 2 (loads after animations.css)
+   Toasts, button loading states, back-to-top, audio equaliser,
+   page-turn, modal spring, small polish. Behaviour: motion-plus.js
+   ========================================================= */
+html { scroll-behavior: smooth; }
+::selection { background: color-mix(in srgb, var(--rw-accent, #C2410C) 28%, transparent); }
+:focus-visible { outline: 2px solid var(--rw-accent, #C2410C); outline-offset: 2px; border-radius: 6px; }
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--rw-muted, #64748B) 45%, transparent) transparent; }
+
+/* ---------- Flash messages become toasts ---------- */
+#rw-toasts { position: fixed; top: 78px; right: 16px; z-index: 2100; display: grid; gap: 10px; width: min(92vw, 380px); pointer-events: none; }
+.rw-toast { position: relative; overflow: hidden; pointer-events: auto; margin: 0 !important; padding-right: 2.5rem;
+            animation: rw-toast-in .5s var(--rw-spring, cubic-bezier(.34,1.56,.64,1)) both; }
+.rw-toast::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: currentColor; opacity: .35;
+                   transform-origin: left; animation: rw-toast-bar 5s linear forwards; }
+.rw-toast:hover::after { animation-play-state: paused; }
+.rw-toast.is-leaving { animation: rw-toast-out .3s ease forwards; }
+@keyframes rw-toast-in { from { opacity: 0; transform: translateX(40px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes rw-toast-out { to { opacity: 0; transform: translateX(40px) scale(.96); } }
+@keyframes rw-toast-bar { to { transform: scaleX(0); } }
+
+/* ---------- Submit buttons: spinner + no double-clicks ---------- */
+.rw-spin { display: inline-block; width: 1em; height: 1em; margin-right: .5em; vertical-align: -.15em; border-radius: 50%;
+           border: 2px solid currentColor; border-right-color: transparent; animation: rw-spin .7s linear infinite; }
+.rw-busy { opacity: .85; cursor: progress; }
+@keyframes rw-spin { to { transform: rotate(360deg); } }
+
+/* ---------- Back to top (with scroll-progress ring) ---------- */
+#rw-top { position: fixed; left: 18px; bottom: 18px; z-index: 1900; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%;
+          background: var(--rw-surface, #fff); color: var(--rw-accent, #C2410C); display: grid; place-items: center; cursor: pointer;
+          box-shadow: 0 6px 20px rgba(0,0,0,.18); opacity: 0; transform: translateY(16px) scale(.8); pointer-events: none;
+          transition: opacity .3s, transform .4s var(--rw-spring, cubic-bezier(.34,1.56,.64,1)); }
+#rw-top.is-on { opacity: 1; transform: none; pointer-events: auto; }
+#rw-top:hover { transform: translateY(-3px); }
+#rw-top svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+#rw-top circle { fill: none; stroke-width: 3; }
+#rw-top .track { stroke: color-mix(in srgb, var(--rw-muted, #64748B) 25%, transparent); }
+#rw-top .bar { stroke: currentColor; stroke-linecap: round; }
+
+/* ---------- Audiobook player ---------- */
+.rw-eq { display: flex; justify-content: center; align-items: flex-end; gap: 3px; height: 22px; margin: .25rem 0; opacity: 0; transition: opacity .3s; }
+.rw-eq.is-on { opacity: 1; }
+.rw-eq i { width: 4px; height: 100%; border-radius: 2px; background: var(--rw-accent, #C2410C); transform-origin: bottom; transform: scaleY(.2); }
+.rw-eq.is-on i { animation: rw-eq 1s ease-in-out infinite; }
+.rw-eq i:nth-child(2) { animation-delay: .15s !important; } .rw-eq i:nth-child(3) { animation-delay: .3s !important; } .rw-eq i:nth-child(4) { animation-delay: .45s !important; }
+@keyframes rw-eq { 0%, 100% { transform: scaleY(.2); } 50% { transform: scaleY(1); } }
+#play-btn { transition: transform .25s var(--rw-spring, cubic-bezier(.34,1.56,.64,1)), box-shadow .3s; }
+#play-btn:hover { transform: scale(1.06); }
+#play-btn.is-playing { animation: rw-play-ring 1.8s ease-out infinite; }
+@keyframes rw-play-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--rw-accent, #C2410C) 45%, transparent); } 100% { box-shadow: 0 0 0 18px transparent; } }
+.sent.active { animation: rw-sent-in .45s ease both; }
+@keyframes rw-sent-in { from { transform: translateX(-6px); } to { transform: none; } }
+
+/* ---------- Page turn (reader + listen) ---------- */
+.rw-flip { animation: rw-flip .45s ease both; }
+@keyframes rw-flip { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Modals, dictionary popup, bell ---------- */
+.modal.fade .modal-dialog { transform: translateY(24px) scale(.96); transition: transform .45s var(--rw-spring, cubic-bezier(.34,1.56,.64,1)), opacity .3s; }
+.modal.show .modal-dialog { transform: none; }
+#dict-pop[style*="display: block"] { animation: rw-dict-in .28s var(--rw-spring, cubic-bezier(.34,1.56,.64,1)) both; }
+@keyframes rw-dict-in { from { opacity: 0; transform: translateY(8px) scale(.94); } to { opacity: 1; transform: none; } }
+#notif-badge:not(.d-none) { animation: rw-badge 2.4s ease-in-out infinite; }
+@keyframes rw-badge { 0%, 70%, 100% { transform: translate(-50%, -50%) scale(1); } 80% { transform: translate(-50%, -50%) scale(1.25); } 90% { transform: translate(-50%, -50%) scale(1); } }
+
+/* ---------- Reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .rw-toast, .rw-toast::after, .rw-spin, .rw-eq i, #play-btn.is-playing, .sent.active, .rw-flip, #dict-pop, #notif-badge { animation: none !important; }
+  .rw-toast::after { display: none; }
+  .modal.fade .modal-dialog { transition: none; transform: none; }
+}

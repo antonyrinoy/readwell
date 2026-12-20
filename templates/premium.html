@@ -1,0 +1,143 @@
+{% extends 'base.html' %}
+{% block title %}ReadWell Premium & Ebook Library{% endblock %}
+
+{% block content %}
+<div class="bg-editorial-card p-4 p-md-5 mb-4 shadow-sm">
+  <div class="row align-items-center g-4">
+    <div class="col-lg-8">
+      <span class="badge rounded-pill bg-warning text-dark px-3 py-2 mb-2">
+        <i class="bi bi-gem me-1"></i>ReadWell Studio Pass
+      </span>
+      <h2 class="fw-bold mb-2">Read Full-Length Ebooks Right in Your Browser</h2>
+      <p class="text-muted mb-3">Unlock distraction-free reading with automatic page bookmarking, dark-mode PDF rendering, and curated classics uploaded by our editorial team.</p>
+
+      {% if is_premium %}
+      <div class="alert alert-success d-inline-flex align-items-center gap-2 mb-3">
+        <i class="bi bi-check-circle-fill"></i>
+        <span><strong>Active Premium Member</strong> — Valid until {{ subscription.end_date|date:"M d, Y" }}</span>
+      </div>
+      <div></div>
+      {% endif %}
+
+      {% if razorpay_ready %}
+      <button id="rzp-pay-btn" class="btn btn-terracotta btn-lg rounded-pill px-4 fw-semibold"
+              data-name="{{ user.full_name }}" data-email="{{ user.email }}">
+        <i class="bi bi-lightning-charge-fill me-1"></i>
+        {% if is_premium %}Renew for ₹199 (+30 days, Test Mode){% else %}Upgrade for ₹199 / 30 Days (Test Mode){% endif %}
+      </button>
+      <div id="pay-error" class="text-danger small mt-2"></div>
+      {% else %}
+      <div class="alert alert-warning small mb-0">
+        Add your free <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> (Test Mode) in <code>.env</code> to enable one-click checkout.
+      </div>
+      {% endif %}
+    </div>
+    <div class="col-lg-4">
+      <div class="p-4 rounded-4 border" style="background-color: var(--rw-surface-alt);">
+        <h6 class="fw-bold mb-3">Included in Premium</h6>
+        <ul class="list-unstyled small mb-0 d-grid gap-2">
+          <li><i class="bi bi-check2 text-success me-2"></i>Unlimited in-browser PDF.js reader</li>
+          <li><i class="bi bi-check2 text-success me-2"></i>Automatic page progress syncing</li>
+          <li><i class="bi bi-check2 text-success me-2"></i>Verified Premium badge on reviews</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h4 class="fw-bold mb-3">Available Full-Length Ebooks ({{ ebooks.count }})</h4>
+<div class="row row-cols-2 row-cols-sm-3 row-cols-md-5 g-3">
+  {% for book in ebooks %}
+  <div class="col">
+    <div class="book-card h-100 d-flex flex-column">
+      <div class="book-cover-wrap position-relative">
+        <span class="badge bg-warning text-dark position-absolute top-0 end-0 m-2" style="z-index:2;">PDF</span>
+        {% if book.display_cover %}
+          <img src="{{ book.display_cover }}" alt="{{ book.title }}">
+        {% else %}
+          <div class="w-100 h-100 d-flex flex-column justify-content-between p-3 text-white"
+               style="background: linear-gradient(145deg, #7C2D12 0%, #C2410C 55%, #1E293B 100%); min-height: 240px;">
+            <span class="small text-uppercase opacity-75" style="letter-spacing: .08em; font-size: .68rem;">ReadWell Edition</span>
+            <div class="my-auto">
+              <div class="fw-bold" style="font-family: Georgia, serif; font-size: 1.05rem; line-height: 1.25;">{{ book.title }}</div>
+              <div class="small opacity-75 mt-1">{{ book.authors }}</div>
+            </div>
+            <div class="border-top border-light border-opacity-25 pt-1 small opacity-75" style="font-size: .7rem;">Full-Length Ebook</div>
+          </div>
+        {% endif %}
+      </div>
+      <div class="p-3 flex-grow-1 d-flex flex-column justify-content-between">
+        <div>
+          <div class="fw-bold small text-truncate" title="{{ book.title }}">{{ book.title }}</div>
+          <div class="text-muted small text-truncate mb-2">{{ book.authors }}</div>
+        </div>
+        {% if is_premium or user.is_staff %}
+        <a href="{% url 'ebook_reader' book.id %}" class="btn btn-success btn-sm w-100 rounded-pill">
+          <i class="bi bi-book-half me-1"></i>Read Now
+        </a>
+        <a href="{% url 'ebook_listen' book.id %}" class="btn btn-outline-success btn-sm w-100 rounded-pill mt-2">
+          <i class="bi bi-headphones me-1"></i>Listen Now
+        </a>
+        {% else %}
+        <button class="btn btn-outline-warning btn-sm w-100 rounded-pill" disabled>
+          <i class="bi bi-lock me-1"></i>Premium Only
+        </button>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% empty %}
+  <div class="col-12 text-center py-5 bg-editorial-card text-muted">
+    No ebooks uploaded yet. Admins can upload public-domain PDFs from the Admin Panel.
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% if razorpay_ready %}
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+// The order is created only when the user clicks, so just viewing this page makes no Razorpay API call.
+document.getElementById('rzp-pay-btn')?.addEventListener('click', async function () {
+  const btn = this;
+  const errBox = document.getElementById('pay-error');
+  errBox.textContent = '';
+  btn.disabled = true;
+  try {
+    const res = await fetch("{% url 'create_order' %}", { method: 'POST', headers: { 'X-CSRFToken': getCsrf() } });
+    const order = await res.json();
+    if (!res.ok) throw new Error(order.error || 'Could not start checkout.');
+
+    const rzp = new Razorpay({
+      key: order.key,
+      amount: order.amount,
+      currency: 'INR',
+      name: 'ReadWell Literary Studio',
+      description: '30-Day Premium Ebook Pass',
+      order_id: order.order_id,
+      prefill: { name: btn.dataset.name, email: btn.dataset.email },
+      theme: { color: '#C2410C' },
+      modal: { ondismiss: () => { btn.disabled = false; } },
+      handler: function (response) {
+        fetch("{% url 'verify_payment' %}", {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrf() },
+          body: JSON.stringify(response)
+        })
+          .then(r => r.json())
+          .then(data => {
+            if (data.success) { window.location.reload(); }
+            else { errBox.textContent = 'Payment verification failed: ' + (data.error || 'Unknown error'); btn.disabled = false; }
+          });
+      }
+    });
+    rzp.open();
+  } catch (e) {
+    errBox.textContent = e.message;
+    btn.disabled = false;
+  }
+});
+</script>
+{% endif %}
+{% endblock %}

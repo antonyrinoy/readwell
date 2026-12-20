@@ -1,0 +1,112 @@
+{% extends 'base.html' %}
+{% block title %}Reading: {{ book.title }} — ReadWell{% endblock %}
+
+{% block content %}
+<div class="bg-editorial-card p-3 mb-3 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+        <a href="{% url 'premium_plans' %}" class="text-decoration-none text-muted small"><i class="bi bi-arrow-left me-1"></i>Back to Ebooks</a>
+        <h5 class="fw-bold mb-0">{{ book.title }}</h5>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <button class="btn btn-sm btn-outline-secondary" onclick="prevPage()"><i class="bi bi-chevron-left"></i> Prev</button>
+        <span class="small fw-semibold px-2">
+            Page <span id="page-num">{{ bookmark.last_page }}</span> of <span id="page-count">--</span>
+        </span>
+        <button class="btn btn-sm btn-outline-secondary" onclick="nextPage()">Next <i class="bi bi-chevron-right"></i></button>
+        <button class="btn btn-sm btn-outline-secondary" onclick="zoomDelta(0.2)"><i class="bi bi-zoom-in"></i></button>
+        <button class="btn btn-sm btn-outline-secondary" onclick="zoomDelta(-0.2)"><i class="bi bi-zoom-out"></i></button>
+        <span id="save-status" class="badge bg-success-subtle text-success">Synced</span>
+        <a href="{% url 'ebook_listen' book.id %}" class="btn btn-sm btn-outline-success"><i class="bi bi-headphones me-1"></i>Switch to listening</a>
+    </div>
+</div>
+
+<div id="reader-meta"
+     data-pdf-url="{{ book.ebook_file.url }}"
+     data-start-page="{{ bookmark.last_page }}"
+     data-bookmark-url="{% url 'save_bookmark' book.id %}"
+     class="d-none"></div>
+
+<div class="bg-editorial-card p-3 text-center shadow-sm overflow-auto" style="min-height: 75vh;">
+    <div id="page-wrap"><canvas id="pdf-canvas" class="shadow rounded mx-auto d-block"></canvas><div id="text-layer" class="textLayer" data-dict-scope></div></div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    const meta = document.getElementById('reader-meta').dataset;
+    let pdfDoc = null;
+    let pageNum = parseInt(meta.startPage, 10) || 1;
+    let scale = 1.25;
+    let rendering = false;
+    const canvas = document.getElementById('pdf-canvas');
+    const ctx = canvas.getContext('2d');
+
+   function renderPage(num) {
+        rendering = true;
+        pdfDoc.getPage(num).then(page => {
+            const viewport = page.getViewport({ scale });
+            canvas.height = viewport.height;
+            canvas.width = viewport.width;
+            const tl = document.getElementById('text-layer');
+            tl.textContent = '';
+            tl.style.setProperty('--scale-factor', viewport.scale);
+
+            window.currentBookTitle = "{{ book.title|escapejs }}";
+            const ctxWrap = document.getElementById('rw-page-context-wrap');
+            if (ctxWrap) ctxWrap.classList.remove('d-none');
+
+            page.getTextContent().then(tc => {
+                // Save current page text for the floating Groq chatbot
+                window.currentEbookContext = tc.items.map(item => item.str).join(' ');
+                pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport, textDivs: [] });
+            });
+
+            page.render({ canvasContext: ctx, viewport }).promise.then(() => {
+                rendering = false;
+                document.getElementById('page-num').textContent = num;
+                syncBookmark(num, pdfDoc.numPages);
+            });
+        });
+    }
+
+
+    function syncBookmark(lastPage, totalPages) {
+        const badge = document.getElementById('save-status');
+        badge.textContent = 'Saving...';
+        fetch(meta.bookmarkUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrf() },
+            body: JSON.stringify({ last_page: lastPage, total_pages: totalPages })
+        }).then(() => { badge.textContent = 'Saved'; });
+    }
+
+    function prevPage() {
+        if (rendering || pageNum <= 1) return;
+        pageNum--;
+        renderPage(pageNum);
+    }
+
+    function nextPage() {
+        if (rendering || !pdfDoc || pageNum >= pdfDoc.numPages) return;
+        pageNum++;
+        renderPage(pageNum);
+    }
+
+    function zoomDelta(delta) {
+        scale = Math.max(0.6, Math.min(2.5, scale + delta));
+        if (!rendering && pdfDoc) renderPage(pageNum);
+    }
+
+    pdfjsLib.getDocument(meta.pdfUrl).promise.then(doc => {
+        pdfDoc = doc;
+        document.getElementById('page-count').textContent = doc.numPages;
+        if (pageNum > doc.numPages) pageNum = 1;
+        renderPage(pageNum);
+    });
+</script>
+{% include '_dictionary.html' %}
+{% endblock %}

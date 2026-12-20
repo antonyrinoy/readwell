@@ -1,0 +1,501 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}ReadWell — Literary Discovery & Reading Studio{% endblock %}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Lora:ital,wght@0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{% static 'css/editorial.css' %}">
+    <link rel="stylesheet" href="{% static 'css/animations.css' %}">
+    <link rel="stylesheet" href="{% static 'css/motion-plus.css' %}">
+    <script src="{% static 'js/animations.js' %}" defer></script>
+    <script src="{% static 'js/motion-plus.js' %}" defer></script>
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    <div id="global-csrf" class="d-none">{% csrf_token %}</div>
+
+    <nav class="navbar navbar-expand-xl editorial-navbar sticky-top py-2">
+        <div class="container">
+            <a class="navbar-brand brand-serif fw-bold fs-4 text-terracotta d-flex align-items-center gap-2" href="{% url 'home' %}">
+                <i class="bi bi-journal-bookmark-fill"></i> ReadWell
+            </a>
+
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+
+            <div class="collapse navbar-collapse" id="mainNav">
+                {% if user.is_authenticated %}
+                <ul class="navbar-nav me-auto mb-2 mb-xl-0 gap-1 ms-xl-3">
+                    <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'home' %}active{% endif %}" href="{% url 'home' %}">Discover</a></li>
+                    <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'explore' %}active{% endif %}" href="{% url 'explore' %}">Explore</a></li>
+                    <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'library' %}active{% endif %}" href="{% url 'library' %}">My Shelves</a></li>
+                    <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'ai_concierge' %}active{% endif %}" href="{% url 'ai_concierge' %}"><i class="bi bi-stars me-1"></i>AI Concierge</a></li>
+                    <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'premium_plans' %}active{% endif %}" href="{% url 'premium_plans' %}"><i class="bi bi-gem me-1 text-warning"></i>Premium</a></li>
+                    {% if user.is_staff %}
+                    <li class="nav-item"><a class="nav-pill-link text-danger fw-bold" href="{% url 'admin_panel' %}"><i class="bi bi-shield-lock me-1"></i>Admin</a></li>
+                    {% endif %}
+                </ul>
+
+                <form class="d-flex me-3 my-2 my-xl-0" action="{% url 'explore' %}" method="GET">
+                    <div class="input-group input-group-sm">
+                        <input type="text" name="q" class="form-control rounded-start-pill px-3" placeholder="Title, author, or ISBN...">
+                        <button class="btn btn-terracotta rounded-end-pill px-3" type="submit"><i class="bi bi-search"></i></button>
+                    </div>
+                </form>
+
+                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                    <!-- Notifications Dropdown -->
+                    <div class="dropdown">
+                        <button class="btn btn-sm btn-outline-secondary rounded-circle position-relative" data-bs-toggle="dropdown" onclick="markNotificationsRead()">
+                            <i class="bi bi-bell"></i>
+                            <span id="notif-badge" class="{% if not unread_count %}d-none {% endif %}position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size: 0.65rem;">
+                                {{ unread_count }}
+                            </span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow border-0 p-2" style="width: 300px; max-height: 320px; overflow-y: auto;">
+                            <li class="dropdown-header fw-bold">Notifications</li>
+                            {% for n in user.notifications.all|slice:":8" %}
+                            <li>
+                                <a class="dropdown-item small text-wrap py-2 border-bottom" href="{{ n.link }}">
+                                    <div>{{ n.message }}</div>
+                                    <span class="text-muted" style="font-size: 0.7rem;">{{ n.created_at|timesince }} ago</span>
+                                </a>
+                            </li>
+                            {% empty %}
+                            <li class="text-center text-muted small py-3">No notifications yet.</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+
+                    <!-- Theme Toggle -->
+                    <button id="theme-toggle" class="btn btn-sm btn-outline-secondary rounded-circle" onclick="toggleTheme()" title="Toggle Theme">
+                        <i class="bi bi-moon-stars"></i>
+                    </button>
+
+                    <!-- Profile & Logout Dropdown -->
+                    <div class="dropdown profile-dropdown">
+                        <button class="btn btn-sm btn-outline-secondary rounded-pill px-3 text-nowrap dropdown-toggle"
+                                type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="bi bi-person-circle me-1"></i>{{ user.full_name|truncatechars:14 }}
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow border-0 p-1" style="min-width: 160px;">
+                            <li>
+                                <a class="dropdown-item rounded-2 small py-2" href="{% url 'profile' %}">
+                                    <i class="bi bi-person me-2"></i>My Profile
+                                </a>
+                            </li>
+                            <li><hr class="dropdown-divider my-1"></li>
+                            <li>
+                                <form action="{% url 'logout' %}" method="POST" class="m-0">
+                                    {% csrf_token %}
+                                    <button type="submit" class="dropdown-item rounded-2 small py-2 text-danger">
+                                        <i class="bi bi-box-arrow-right me-2"></i>Logout
+                                    </button>
+                                </form>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <!-- Floating Chatbot Toggle -->
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-circle" onclick="toggleChatbot()" title="Open Chatbot">
+                        <i class="bi bi-chat-dots"></i>
+                    </button>
+                </div>
+                {% else %}
+                <div class="ms-auto d-flex gap-2">
+                    <a href="{% url 'login' %}" class="btn btn-sm btn-outline-secondary rounded-pill px-3">Login</a>
+                    <a href="{% url 'register' %}" class="btn btn-sm btn-terracotta rounded-pill px-3">Request Account</a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </nav>
+
+    <main class="container py-4" style="min-height: 82vh;">
+        {% if messages %}
+            {% for message in messages %}
+            <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags|default:'info' }}{% endif %} alert-dismissible fade show rounded-3 shadow-sm">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+            {% endfor %}
+        {% endif %}
+
+        {% block content %}{% endblock %}
+    </main>
+
+    <!-- Server-Proxied Book Detail Modal -->
+    <div class="modal fade" id="bookModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content bg-editorial-card shadow-lg">
+                <div id="bookModalBody"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating Chat Bubble Button -->
+    <button id="rw-chat-bubble" type="button" onclick="toggleChatbot()"
+            class="btn shadow-lg rounded-circle d-flex align-items-center justify-content-center text-white"
+            style="position: fixed; bottom: 20px; right: 20px; width: 56px; height: 56px; z-index: 1079; background-color: var(--rw-accent); border: none;"
+            title="Open ReadWell Chat">
+        <i class="bi bi-chat-dots-fill fs-4"></i>
+    </button>
+
+    <!-- Floating Chatbot Window -->
+    <div id="rw-chatbot-widget" class="card shadow-lg border-0 d-none"
+         style="position: fixed; bottom: 86px; right: 20px; width: 350px; max-width: calc(100vw - 40px); height: 460px; z-index: 1080; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden;">
+        <div class="card-header d-flex justify-content-between align-items-center py-2 px-3 text-white"
+             style="background-color: var(--rw-accent);">
+            <span class="fw-semibold small"><i class="bi bi-chat-dots me-2"></i>ReadWell Chat</span>
+            <span class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm p-0 text-white border-0" onclick="clearChatHistory()" title="Clear chat history">
+                    <i class="bi bi-trash"></i>
+                </button>
+                <button type="button" class="btn-close btn-close-white btn-sm" onclick="toggleChatbot()"></button>
+            </span>
+        </div>
+
+        <div id="rw-chat-messages" class="card-body p-3 d-flex flex-column gap-2"
+             style="overflow-y: auto; flex: 1; background-color: var(--rw-bg);">
+            <div class="p-2 px-3 rounded-3 small align-self-start border" style="background-color: var(--rw-surface); max-width: 85%;">
+                Hi! Ask me anything or chat about books.
+            </div>
+        </div>
+
+        <div class="card-footer p-2" style="background-color: var(--rw-surface); border-top: 1px solid var(--rw-border);">
+            <!-- Shown only when reading an ebook -->
+            <div id="rw-page-context-wrap" class="form-check form-switch mb-2 d-none">
+                <input class="form-check-input" type="checkbox" id="rw-include-page">
+                <label class="form-check-label small text-muted" for="rw-include-page">
+                    Include current page context (deeper reply)
+                </label>
+            </div>
+            <div class="input-group input-group-sm">
+                <input id="rw-chat-input" type="text" class="form-control rounded-start-pill px-3"
+                       placeholder="Type a message..." onkeydown="if(event.key==='Enter') sendWidgetMessage()">
+                <button id="rw-chat-send" class="btn btn-terracotta rounded-end-pill px-3" onclick="sendWidgetMessage()">
+                    <i class="bi bi-send"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        function getCsrf() {
+            return document.querySelector('#global-csrf [name=csrfmiddlewaretoken]')?.value || '';
+        }
+
+        function toggleTheme() {
+            const html = document.documentElement;
+            const next = html.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+            html.setAttribute('data-bs-theme', next);
+            localStorage.setItem('rw_theme', next);
+        }
+        (function() {
+            const saved = localStorage.getItem('rw_theme') || 'light';
+            document.documentElement.setAttribute('data-bs-theme', saved);
+        })();
+
+        function markNotificationsRead() {
+            fetch("{% url 'mark_notifications_read' %}", {
+                method: 'POST',
+                headers: { 'X-CSRFToken': getCsrf() }
+            }).then(r => {
+                if (!r.ok) return;
+                const badge = document.getElementById('notif-badge');
+                if (badge) badge.classList.add('d-none');
+            }).catch(() => {});
+        }
+
+        function esc(v) {
+            return String(v ?? '').replace(/[&<>"']/g, ch => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[ch]));
+        }
+
+        function cleanDesc(html) {
+            const text = String(html ?? '')
+                .replace(/<\s*(br|\/p|\/div|\/li)\s*\/?>/gi, '\n')
+                .replace(/<[^>]*>/g, '');
+            return esc(text).replace(/\n/g, '<br>');
+        }
+
+        function openBookPopup(googleBooksId) {
+            const modal = new bootstrap.Modal(document.getElementById('bookModal'));
+            const body = document.getElementById('bookModalBody');
+            const csrf = getCsrf();
+            body.innerHTML = '<div class="p-5 text-center"><div class="spinner-border text-terracotta"></div></div>';
+            modal.show();
+
+            fetch(`/book-detail/${encodeURIComponent(googleBooksId)}/`)
+                .then(r => {
+                    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                    return r.json();
+                })
+                .then(book => {
+                    const cover = book.cover_url || 'https://via.placeholder.com/200x300?text=No+Cover';
+                    let readBtn = '';
+                    if (book.has_ebook) {
+                        readBtn = book.is_premium_user
+                            ? `<a href="/read/${Number(book.id)}/" class="btn btn-success btn-sm rounded-pill px-3"><i class="bi bi-book-half me-1"></i>Read Ebook</a> <a href="/listen/${Number(book.id)}/" class="btn btn-outline-success btn-sm rounded-pill px-3"><i class="bi bi-headphones me-1"></i>Listen</a>`
+                            : `<a href="{% url 'premium_plans' %}" class="btn btn-warning btn-sm rounded-pill px-3"><i class="bi bi-lock me-1"></i>Unlock Ebook</a>`;
+                    }
+
+                    const reviews = Array.isArray(book.reviews) ? book.reviews : [];
+                    let reviewsHtml = '';
+                    if (!reviews.length) {
+                        reviewsHtml = '<p class="text-muted small">No reviews yet. Start the discussion!</p>';
+                    } else {
+                        reviews.forEach(rev => {
+                            const rating = Math.max(0, Math.min(5, Number(rev.rating) || 0));
+                            const stars = '★'.repeat(rating) + '☆'.repeat(5 - rating);
+                            const comments = Array.isArray(rev.comments) ? rev.comments : [];
+                            const commentsHtml = comments.map(c => {
+                                const replies = Array.isArray(c.replies) ? c.replies : [];
+                                return `
+                                    <div class="ms-3 mt-2 ps-2 border-start">
+                                        <div class="small"><strong>${esc(c.user)}</strong> <span class="text-muted">${esc(c.created_at)}</span></div>
+                                        <div class="small">${esc(c.content)}</div>
+                                        ${replies.map(rep => `<div class="ms-3 mt-1 small text-muted">↳ <strong>${esc(rep.user)}:</strong> ${esc(rep.content)}</div>`).join('')}
+                                    </div>`;
+                            }).join('');
+
+                            const profileUrl = rev.is_owner
+                                ? '/profile/'
+                                : `/reader-profile/${encodeURIComponent(rev.username || '')}/`;
+
+                            const actionHtml = rev.is_owner
+                                ? `<div class="dropdown">
+                                        <button class="btn btn-link btn-sm text-muted p-0" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Review options">
+                                            <i class="bi bi-three-dots-vertical"></i>
+                                        </button>
+                                        <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 p-1" style="min-width: 130px;">
+                                            <li>
+                                                <form action="/review/delete/${Number(rev.id)}/" method="POST" class="m-0" onsubmit="return confirm('Delete this review?');">
+                                                    <input type="hidden" name="csrfmiddlewaretoken" value="${esc(csrf)}">
+                                                    <button type="submit" class="dropdown-item rounded-2 small py-1 text-danger">
+                                                        <i class="bi bi-trash me-2"></i>Delete
+                                                    </button>
+                                                </form>
+                                            </li>
+                                        </ul>
+                                   </div>`
+                                : `<button type="button" class="btn btn-link btn-sm text-danger p-0" onclick="reportReview(${Number(rev.id)})"><i class="bi bi-flag"></i> Report</button>`;
+
+                            reviewsHtml += `
+                                <div class="p-3 mb-3 rounded-3 border">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <a href="${profileUrl}" class="fw-bold text-decoration-none text-terracotta">${esc(rev.user)}</a>
+                                        <span class="text-warning small">${stars}</span>
+                                    </div>
+                                    <p class="small my-2">${esc(rev.content)}</p>
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <small class="text-muted">${esc(rev.created_at)}</small>
+                                        ${actionHtml}
+                                    </div>
+                                    ${commentsHtml}
+                                    <form action="/review/comment/${Number(rev.id)}/" method="POST" class="mt-2 d-flex gap-1">
+                                        <input type="hidden" name="csrfmiddlewaretoken" value="${esc(csrf)}">
+                                        <input type="text" name="content" class="form-control form-control-sm" placeholder="Write a comment..." required>
+                                        <button class="btn btn-sm btn-outline-secondary">Reply</button>
+                                    </form>
+                                </div>`;
+                        });
+                    }
+
+                    body.innerHTML = `
+                        <div class="modal-header border-0 pb-0">
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                        </div>
+                        <div class="modal-body p-4">
+                            <div class="row g-4">
+                                <div class="col-md-3 text-center">
+                                    <img src="${esc(cover)}" class="img-fluid rounded-3 shadow" style="max-height: 290px; object-fit: cover;">
+                                    <div class="mt-3 d-grid gap-2">${readBtn}</div>
+                                </div>
+                                <div class="col-md-4">
+                                    <span class="badge bg-secondary-subtle text-body mb-2">${esc(book.categories)}</span>
+                                    <h4 class="fw-bold mb-1">${esc(book.title)}</h4>
+                                    <p class="text-muted small mb-2">By ${esc(book.authors)} &bull; ${esc(book.published_year)}</p>
+                                    <p class="small text-muted mb-3">ISBN-13: ${esc(book.isbn_13)} &bull; Pages: ${esc(book.page_count || 'N/A')}</p>
+                                    <div class="small mb-3" style="max-height: 150px; overflow-y: auto;">${cleanDesc(book.description)}</div>
+
+                                    <form action="{% url 'add_to_library' %}" method="POST" class="d-flex gap-2 mb-3">
+                                        <input type="hidden" name="csrfmiddlewaretoken" value="${esc(csrf)}">
+                                        <input type="hidden" name="google_books_id" value="${esc(book.google_books_id)}">
+                                        <select name="status" class="form-select form-select-sm">
+                                            <option value="TR" ${book.shelf_status === 'TR' ? 'selected' : ''}>To Read</option>
+                                            <option value="CR" ${book.shelf_status === 'CR' ? 'selected' : ''}>Currently Reading</option>
+                                            <option value="R" ${book.shelf_status === 'R' ? 'selected' : ''}>Read</option>
+                                        </select>
+                                        <button type="submit" class="btn btn-terracotta btn-sm px-3">Save</button>
+                                    </form>
+
+                                    <form action="{% url 'add_review' %}" method="POST" class="p-3 rounded-3 border">
+                                        <input type="hidden" name="csrfmiddlewaretoken" value="${esc(csrf)}">
+                                        <input type="hidden" name="google_books_id" value="${esc(book.google_books_id)}">
+                                        <div class="d-flex justify-content-between align-items-center mb-2">
+                                            <strong class="small">Write a Review</strong>
+                                            <select name="rating" class="form-select form-select-sm w-auto">
+                                                <option value="5">5 ★</option>
+                                                <option value="4">4 ★</option>
+                                                <option value="3">3 ★</option>
+                                                <option value="2">2 ★</option>
+                                                <option value="1">1 ★</option>
+                                            </select>
+                                        </div>
+                                        <textarea name="content" class="form-control form-control-sm mb-2" rows="2" placeholder="Share your thoughts..." required></textarea>
+                                        <button type="submit" class="btn btn-terracotta btn-sm w-100">Post Review</button>
+                                    </form>
+                                </div>
+                                <div class="col-md-5">
+                                    <h5 class="fw-bold mb-3">Community Reviews (${reviews.length})</h5>
+                                    <div style="max-height: 430px; overflow-y: auto;">${reviewsHtml}</div>
+                                </div>
+                            </div>
+                        </div>`;
+                })
+                .catch(() => {
+                    body.innerHTML = '<div class="p-5 text-center text-danger">Failed to load book details.</div>';
+                });
+        }
+
+        function reportReview(reviewId) {
+            fetch(`/review/report/${Number(reviewId)}/`, {
+                method: 'POST',
+                headers: { 'X-CSRFToken': getCsrf() }
+            })
+            .then(r => r.json())
+            .then(data => alert(data.message || data.error))
+            .catch(() => alert('Could not submit report.'));
+        }
+
+        function toggleChatbot() {
+            const widget = document.getElementById('rw-chatbot-widget');
+            const bubbleIcon = document.querySelector('#rw-chat-bubble i');
+            widget.classList.toggle('d-none');
+
+            const isOpen = !widget.classList.contains('d-none');
+            if (bubbleIcon) {
+                bubbleIcon.className = isOpen ? 'bi bi-x-lg fs-5' : 'bi bi-chat-dots-fill fs-4';
+            }
+            if (isOpen) {
+                loadChatHistory();
+                document.getElementById('rw-chat-input').focus();
+            }
+        }
+
+        let chatHistoryLoaded = false;
+        function loadChatHistory() {
+            if (chatHistoryLoaded) return;
+            chatHistoryLoaded = true;
+            fetch("{% url 'chatbot_history' %}")
+                .then(r => r.json())
+                .then(data => {
+                    (data.messages || []).forEach(m =>
+                        appendWidgetMsg(m.content, m.role === 'user' ? 'user' : 'bot'));
+                })
+                .catch(() => { chatHistoryLoaded = false; });
+        }
+
+        function clearChatHistory() {
+            if (!confirm('Clear your chat history?')) return;
+            fetch("{% url 'chatbot_clear' %}", {
+                method: 'POST',
+                headers: { 'X-CSRFToken': getCsrf() }
+            })
+            .then(r => r.json())
+            .then(() => {
+                const box = document.getElementById('rw-chat-messages');
+                while (box.children.length > 1) box.removeChild(box.lastChild);  // keep greeting
+            })
+            .catch(() => alert('Could not clear chat history.'));
+        }
+
+        function formatChatText(text) {
+            return esc(text)
+                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+                .replace(/^\s*[-*]\s+(.+)$/gm, '• $1')
+                .replace(/\n/g, '<br>');
+        }
+
+        function appendWidgetMsg(text, sender) {
+            const box = document.getElementById('rw-chat-messages');
+            const div = document.createElement('div');
+            div.className = sender === 'user'
+                ? 'p-2 px-3 rounded-3 small text-white align-self-end'
+                : 'p-2 px-3 rounded-3 small align-self-start border';
+            div.style.maxWidth = '85%';
+            div.style.wordWrap = 'break-word';
+            div.style.backgroundColor = sender === 'user' ? 'var(--rw-accent)' : 'var(--rw-surface)';
+
+            if (sender === 'bot') {
+                div.innerHTML = formatChatText(text);
+            } else {
+                div.textContent = text;
+            }
+
+            box.appendChild(div);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function sendWidgetMessage() {
+            const input = document.getElementById('rw-chat-input');
+            const btn = document.getElementById('rw-chat-send');
+            const box = document.getElementById('rw-chat-messages');
+            const msg = input.value.trim();
+            if (!msg || btn.disabled) return;
+
+            appendWidgetMsg(msg, 'user');
+            input.value = '';
+            btn.disabled = true;
+            input.disabled = true;
+
+            // Show "Thinking..." bubble
+            const loading = document.createElement('div');
+            loading.className = 'p-2 px-3 rounded-3 small align-self-start border text-muted fst-italic';
+            loading.style.backgroundColor = 'var(--rw-surface)';
+            loading.innerHTML = '<span class="rw-typing" aria-label="Thinking"><i></i><i></i><i></i></span>';
+            box.appendChild(loading);
+            box.scrollTop = box.scrollHeight;
+
+            const includePage = document.getElementById('rw-include-page')?.checked;
+
+            fetch("{% url 'chatbot' %}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCsrf()
+                },
+                body: JSON.stringify({
+                    message: msg,
+                    book_title: includePage ? (window.currentBookTitle || '') : '',
+                    context: includePage ? (window.currentEbookContext || '') : ''
+                })
+            })
+            .then(r => r.json())
+            .then(data => {
+                loading.remove();
+                appendWidgetMsg(data.response || 'No response.', 'bot');
+            })
+            .catch(() => {
+                loading.remove();
+                appendWidgetMsg('Error: Could not reach chatbot.', 'bot');
+            })
+            .finally(() => {
+                btn.disabled = false;
+                input.disabled = false;
+                input.focus();
+            });
+        }
+    </script>
+    {% block extra_scripts %}{% endblock %}
+</body>
+</html>
