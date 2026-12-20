@@ -22,7 +22,7 @@
 </div>
 
 <div id="reader-meta"
-     data-pdf-url="{{ book.ebook_file.url }}"
+     data-pdf-url="{{ book.display_ebook_url }}"
      data-start-page="{{ bookmark.last_page }}"
      data-bookmark-url="{% url 'save_bookmark' book.id %}"
      class="d-none"></div>

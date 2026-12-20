@@ -2,6 +2,15 @@ from django.db import models
 from django.contrib.auth.models import AbstractUser
 from django.conf import settings
 from django.utils import timezone
+from django.core.files.storage import FileSystemStorage
+from cloudinary_storage.storage import RawMediaCloudinaryStorage
+
+
+def get_ebook_storage():
+    """Use local storage during development and Cloudinary raw storage in production."""
+    if settings.DEBUG:
+        return FileSystemStorage()
+    return RawMediaCloudinaryStorage()
 
 
 class User(AbstractUser):
@@ -46,7 +55,12 @@ class Book(models.Model):
 
     # Premium Ebook / PDF Uploads
     is_premium_ebook = models.BooleanField(default=False)
-    ebook_file = models.FileField(upload_to='ebooks/', blank=True, null=True)
+    ebook_file = models.FileField(
+        upload_to='ebooks/',
+        storage=get_ebook_storage,
+        blank=True,
+        null=True,
+    )
     cover_image = models.ImageField(upload_to='covers/', blank=True, null=True)
     cached_at = models.DateTimeField(auto_now=True)
 
@@ -55,6 +69,16 @@ class Book(models.Model):
         if self.cover_image:
             return self.cover_image.url
         return self.cover_url or ''
+
+    @property
+    def display_ebook_url(self):
+        if not self.ebook_file:
+            return ''
+        url = self.ebook_file.url
+        if settings.DEBUG:
+            return url
+        # Match existing Cloudinary raw uploads stored without the /v1/media/ prefix
+        return url.replace('/image/upload/', '/raw/upload/').replace('/v1/media/', '/')
 
 
 class SearchLog(models.Model):
