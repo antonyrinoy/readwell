@@ -9,6 +9,10 @@ from rest_framework.views import APIView
 from .models import Book, UserBook
 from .serializers import BookSerializer, UserBookSerializer
 
+from datetime import timedelta
+from django.conf import settings
+from .models import Notification, Subscription
+from .views import get_razorpay_client
 
 class BookListAPIView(generics.ListAPIView):
     serializer_class = BookSerializer
@@ -90,3 +94,108 @@ class UserLibraryRemoveAPIView(APIView):
         if deleted:
             return Response({'removed': True}, status=status.HTTP_200_OK)
         return Response({'error': 'Book is not on your shelf.'}, status=status.HTTP_404_NOT_FOUND)
+
+class PremiumStatusAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        sub, _ = Subscription.objects.get_or_create(user=request.user)
+        is_premium = sub.check_active()
+        return Response({
+            'is_premium': is_premium,
+            'is_staff': request.user.is_staff or request.user.is_superuser,
+            'end_date': sub.end_date.isoformat() if sub.end_date else None,
+        })
+
+
+class PremiumCreateOrderAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not settings.RAZORPAY_KEY_ID or 'your_key' in settings.RAZORPAY_KEY_ID:
+            return Response(
+                {'error': 'Razorpay keys are not configured.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            order = get_razorpay_client().order.create({
+                'amount': 19900,
+                'currency': 'INR',
+                'payment_capture': 1,
+            })
+        except Exception as e:
+            print(f"[Razorpay Order Error]: {e}")
+            return Response(
+                {'error': 'Could not start checkout. Please try again.'},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        sub, _ = Subscription.objects.get_or_create(user=request.user)
+        sub.razorpay_order_id = order['id']
+        sub.save(update_fields=['razorpay_order_id'])
+
+        return Response({
+            'order_id': order['id'],
+            'amount': order['amount'],
+            'currency': 'INR',
+            'key': settings.RAZORPAY_KEY_ID,
+        })
+
+
+class PremiumVerifyPaymentAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        order_id = request.data.get('razorpay_order_id', '')
+        payment_id = request.data.get('razorpay_payment_id', '')
+        signature = request.data.get('razorpay_signature', '')
+
+        sub, _ = Subscription.objects.get_or_create(user=request.user)
+        if not order_id or order_id != sub.razorpay_order_id:
+            return Response(
+                {'success': False, 'error': 'This payment does not match your checkout.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not payment_id or Subscription.objects.filter(razorpay_payment_id=payment_id).exists():
+            return Response(
+                {'success': False, 'error': 'This payment was already used.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            client = get_razorpay_client()
+            client.utility.verify_payment_signature({
+                'razorpay_order_id': order_id,
+                'razorpay_payment_id': payment_id,
+                'razorpay_signature': signature,
+            })
+        except Exception:
+            return Response(
+                {'success': False, 'error': 'Payment signature could not be verified.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        now = timezone.now()
+        renewing = bool(sub.is_premium and sub.end_date and sub.end_date > now)
+        base = sub.end_date if renewing else now
+        sub.is_premium = True
+        sub.razorpay_payment_id = payment_id
+        if not renewing:
+            sub.start_date = now
+        sub.end_date = base + timedelta(days=30)
+        sub.save()
+
+        Notification.objects.create(
+            recipient=request.user,
+            message=(
+                "Premium renewed. 30 more days added."
+                if renewing
+                else "Welcome to ReadWell Premium! Your 30-day ebook pass is active."
+            ),
+            link="/premium/",
+        )
+        return Response({
+            'success': True,
+            'is_premium': True,
+            'end_date': sub.end_date.isoformat(),
+        })

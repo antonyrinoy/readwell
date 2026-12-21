@@ -8,6 +8,9 @@ from .api_views import (
     UserLibraryAPIView,
     UserLibraryUpdateAPIView,
     UserLibraryRemoveAPIView,
+    PremiumStatusAPIView,
+    PremiumCreateOrderAPIView,
+    PremiumVerifyPaymentAPIView,
 )
 
 urlpatterns = [
@@ -17,4 +20,7 @@ urlpatterns = [
     path('library/', UserLibraryAPIView.as_view(), name='api_user_library'),
     path('library/update/', UserLibraryUpdateAPIView.as_view(), name='api_user_library_update'),
     path('library/remove/', UserLibraryRemoveAPIView.as_view(), name='api_user_library_remove'),
+    path('premium/status/', PremiumStatusAPIView.as_view(), name='api_premium_status'),
+    path('premium/order/', PremiumCreateOrderAPIView.as_view(), name='api_premium_order'),
+    path('premium/verify/', PremiumVerifyPaymentAPIView.as_view(), name='api_premium_verify'),
 ]
