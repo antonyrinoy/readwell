@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Book
+from .models import Book, UserBook
 
 
 class BookSerializer(serializers.ModelSerializer):
@@ -30,4 +30,20 @@ class BookSerializer(serializers.ModelSerializer):
 
     def get_ebook_url(self, obj):
         return obj.display_ebook_url or None
-    
+
+
+class UserBookSerializer(serializers.ModelSerializer):
+    book = BookSerializer(read_only=True)
+
+    class Meta:
+        model = UserBook
+        fields = [
+            'id',
+            'book',
+            'status',
+            'is_favorite',
+            'current_page',
+            'started_at',
+            'finished_at',
+            'updated_at',
+        ]
