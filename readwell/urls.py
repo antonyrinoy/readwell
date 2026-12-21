@@ -6,6 +6,7 @@ from django.conf.urls.static import static
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include('readwellapp.urls')),
+    path('api/', include('readwellapp.api_urls')),
 ]
 
 if settings.DEBUG:

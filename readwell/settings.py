@@ -42,9 +42,12 @@ INSTALLED_APPS = [
     'cloudinary_storage',
     'cloudinary',
     'readwellapp',
+    'rest_framework',
+    'corsheaders',
 ]
 
 MIDDLEWARE = [
+    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -166,3 +169,30 @@ RAZORPAY_KEY_SECRET = os.getenv('RAZORPAY_KEY_SECRET')
 GROQ_API_KEY2 = os.getenv("GROQ_API_KEY2", "")
 GROQ_API_URL2 = os.getenv("GROQ_API_URL2", "https://api.groq.com/openai/v1/chat/completions")
 GROQ_MODEL2 = os.getenv("GROQ_MODEL2", "openai/gpt-oss-20b")
+
+
+from datetime import timedelta
+
+# Allow API requests from mobile/local testing without loosening the rest of the site
+CORS_ALLOWED_ORIGINS = [
+    "https://readwell-a1sh.onrender.com",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+]
+CORS_URLS_REGEX = r"^/api/.*$"
+
+# Django REST Framework + JWT config
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': (
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
+    ),
+    'DEFAULT_PERMISSION_CLASSES': (
+        'rest_framework.permissions.IsAuthenticated',
+    ),
+}
+
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(days=1),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=30),
+    'ROTATE_REFRESH_TOKENS': True,
+}
