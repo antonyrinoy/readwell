@@ -13,6 +13,8 @@ from datetime import timedelta
 from django.conf import settings
 from .models import Notification, Subscription
 from .views import get_razorpay_client
+from .recommender import build_home_recommendations
+
 
 class BookListAPIView(generics.ListAPIView):
     serializer_class = BookSerializer
@@ -198,4 +200,46 @@ class PremiumVerifyPaymentAPIView(APIView):
             'success': True,
             'is_premium': True,
             'end_date': sub.end_date.isoformat(),
+        })
+
+
+
+
+def _serialize_rec_list(items, request):
+    out = []
+    for item in items:
+        out.append({
+            'book': BookSerializer(item['book'], context={'request': request}).data,
+            'match': item.get('match'),
+            'reasons': [{'kind': k, 'text': t} for k, t in item.get('reasons', [])],
+        })
+    return out
+
+
+class DiscoverAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        refresh = request.query_params.get('refresh') in ('1', 'true', 'yes')
+        data = build_home_recommendations(request.user, refresh=refresh)
+
+        because = []
+        for row in data.get('because', []):
+            because.append({
+                'anchor_title': row['anchor_title'],
+                'loved': row.get('loved', False),
+                'items': _serialize_rec_list(row.get('items', []), request),
+            })
+
+        return Response({
+            'personal': data.get('personal', False),
+            'taste': data.get('taste', {}),
+            'signal_count': data.get('signal_count', 0),
+            'unlock_target': data.get('unlock_target', 5),
+            'top_picks': _serialize_rec_list(data.get('top_picks', []), request),
+            'because': because,
+            'authors': _serialize_rec_list(data.get('authors', []), request),
+            'crowd': _serialize_rec_list(data.get('crowd', []), request),
+            'surprise': _serialize_rec_list(data.get('surprise', []), request),
+            'popular': _serialize_rec_list(data.get('popular', []), request),
         })

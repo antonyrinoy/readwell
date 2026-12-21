@@ -11,7 +11,9 @@ from .api_views import (
     PremiumStatusAPIView,
     PremiumCreateOrderAPIView,
     PremiumVerifyPaymentAPIView,
+    DiscoverAPIView,
 )
+
 
 urlpatterns = [
     path('token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
@@ -23,4 +25,5 @@ urlpatterns = [
     path('premium/status/', PremiumStatusAPIView.as_view(), name='api_premium_status'),
     path('premium/order/', PremiumCreateOrderAPIView.as_view(), name='api_premium_order'),
     path('premium/verify/', PremiumVerifyPaymentAPIView.as_view(), name='api_premium_verify'),
+    path('discover/', DiscoverAPIView.as_view(), name='api_discover'),
 ]
