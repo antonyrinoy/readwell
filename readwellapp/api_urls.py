@@ -7,6 +7,7 @@ from .api_views import (
     BookListAPIView,
     UserLibraryAPIView,
     UserLibraryUpdateAPIView,
+    UserLibraryRemoveAPIView,
 )
 
 urlpatterns = [
@@ -15,4 +16,5 @@ urlpatterns = [
     path('books/', BookListAPIView.as_view(), name='api_book_list'),
     path('library/', UserLibraryAPIView.as_view(), name='api_user_library'),
     path('library/update/', UserLibraryUpdateAPIView.as_view(), name='api_user_library_update'),
+    path('library/remove/', UserLibraryRemoveAPIView.as_view(), name='api_user_library_remove'),
 ]

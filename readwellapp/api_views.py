@@ -76,3 +76,16 @@ class UserLibraryUpdateAPIView(APIView):
 
         entry.save()
         return Response(UserBookSerializer(entry).data, status=status.HTTP_200_OK)
+
+    class UserLibraryRemoveAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        book_id = request.data.get('book_id')
+        if not book_id:
+            return Response({'error': 'book_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        deleted, _ = UserBook.objects.filter(user=request.user, book_id=book_id).delete()
+        if deleted:
+            return Response({'removed': True}, status=status.HTTP_200_OK)
+        return Response({'error': 'Book is not on your shelf.'}, status=status.HTTP_404_NOT_FOUND)
