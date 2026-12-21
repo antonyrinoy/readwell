@@ -14,7 +14,10 @@ from django.conf import settings
 from .models import Notification, Subscription
 from .views import get_razorpay_client
 from .recommender import build_home_recommendations
-
+from django.db.models import Count
+from django.db.models.functions import TruncMonth
+from .models import Review, UserAchievement
+from .views import _is_user_premium
 
 class BookListAPIView(generics.ListAPIView):
     serializer_class = BookSerializer
@@ -243,3 +246,127 @@ class DiscoverAPIView(APIView):
             'surprise': _serialize_rec_list(data.get('surprise', []), request),
             'popular': _serialize_rec_list(data.get('popular', []), request),
         })
+
+
+
+from .models import Notification, UserAchievement, Review, UserBook
+from django.db.models.functions import TruncMonth
+from django.db.models import Count
+
+
+class ProfileAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        current_year = timezone.now().year
+        read_entries = UserBook.objects.filter(user=user, status='R').select_related('book')
+        read_this_year = read_entries.filter(finished_at__year=current_year).count()
+        goal = user.yearly_reading_goal or 12
+        goal_percent = min(100, int((read_this_year / goal) * 100))
+
+        # Genre breakdown
+        genre_counts = {}
+        for entry in read_entries:
+            primary_genre = (entry.book.categories or 'General').split(',')[0].strip()
+            genre_counts[primary_genre] = genre_counts.get(primary_genre, 0) + 1
+
+        # Monthly activity for current year
+        monthly_qs = (
+            read_entries.filter(finished_at__year=current_year)
+            .annotate(month=TruncMonth('finished_at'))
+            .values('month')
+            .annotate(count=Count('id'))
+        )
+        month_map = {m['month'].month: m['count'] for m in monthly_qs if m['month']}
+        month_labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+        month_data = [month_map.get(i, 0) for i in range(1, 13)]
+
+        # Achievements
+        achievements = [
+            {
+                'id': ua.id,
+                'title': ua.achievement.title,
+                'description': ua.achievement.description,
+                'icon': ua.achievement.icon,
+                'is_featured': ua.is_featured,
+                'unlocked_at': ua.unlocked_at.strftime('%b %d, %Y'),
+            }
+            for ua in UserAchievement.objects.filter(user=user).select_related('achievement')
+        ]
+
+        # User reviews
+        reviews = [
+            {
+                'id': r.id,
+                'book_title': r.book.title,
+                'rating': r.rating,
+                'content': r.content,
+                'created_at': r.created_at.strftime('%b %d, %Y'),
+            }
+            for r in Review.objects.filter(user=user).select_related('book').order_by('-created_at')
+        ]
+
+        return Response({
+            'username': user.username,
+            'email': user.email,
+            'full_name': user.full_name,
+            'bio': user.bio or '',
+            'initials': user.get_avatar_initials(),
+            'yearly_reading_goal': goal,
+            'show_read_books': user.show_read_books,
+            'read_count': read_entries.count(),
+            'read_this_year': read_this_year,
+            'goal_percent': goal_percent,
+            'is_premium': _is_user_premium(user),
+            'genres': genre_counts,
+            'monthly': [{'label': month_labels[i], 'count': month_data[i]} for i in range(12)],
+            'achievements': achievements,
+            'reviews': reviews,
+        })
+
+    def patch(self, request):
+        user = request.user
+        data = request.data
+        if 'full_name' in data and str(data['full_name']).strip():
+            user.full_name = str(data['full_name']).strip()
+        if 'bio' in data:
+            user.bio = str(data['bio']).strip()[:500]
+        if 'show_read_books' in data:
+            user.show_read_books = bool(data['show_read_books'])
+        if 'yearly_reading_goal' in data:
+            try:
+                g = int(data['yearly_reading_goal'])
+                if g > 0:
+                    user.yearly_reading_goal = g
+            except (ValueError, TypeError):
+                pass
+        user.save()
+        return Response({'ok': True})
+
+
+class NotificationsAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = Notification.objects.filter(recipient=request.user).order_by('-created_at')[:40]
+        items = [
+            {
+                'id': n.id,
+                'message': n.message,
+                'link': n.link,
+                'is_read': n.is_read,
+                'created_at': n.created_at.strftime('%b %d, %Y'),
+            }
+            for n in qs
+        ]
+        unread_count = Notification.objects.filter(recipient=request.user, is_read=False).count()
+        return Response({'unread_count': unread_count, 'notifications': items})
+
+
+class NotificationsMarkReadAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        Notification.objects.filter(recipient=request.user, is_read=False).update(is_read=True)
+        return Response({'ok': True})

@@ -26,4 +26,7 @@ urlpatterns = [
     path('premium/order/', PremiumCreateOrderAPIView.as_view(), name='api_premium_order'),
     path('premium/verify/', PremiumVerifyPaymentAPIView.as_view(), name='api_premium_verify'),
     path('discover/', DiscoverAPIView.as_view(), name='api_discover'),
+    path('profile/', ProfileAPIView.as_view(), name='api_profile'),
+    path('notifications/', NotificationsAPIView.as_view(), name='api_notifications'),
+    path('notifications/read/', NotificationsMarkReadAPIView.as_view(), name='api_notifications_read'),
 ]
