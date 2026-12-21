@@ -30,3 +30,4 @@ class BookSerializer(serializers.ModelSerializer):
 
     def get_ebook_url(self, obj):
         return obj.display_ebook_url or None
+    
