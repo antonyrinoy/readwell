@@ -12,6 +12,9 @@ from .api_views import (
     PremiumCreateOrderAPIView,
     PremiumVerifyPaymentAPIView,
     DiscoverAPIView,
+    ProfileAPIView,
+    NotificationsAPIView,
+    NotificationsMarkReadAPIView,
 )
 
 
