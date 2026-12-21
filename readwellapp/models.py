@@ -77,8 +77,8 @@ class Book(models.Model):
         url = self.ebook_file.url
         if settings.DEBUG:
             return url
-        # Match existing Cloudinary raw uploads stored without the /v1/media/ prefix
-        return url.replace('/image/upload/', '/raw/upload/').replace('/v1/media/', '/')
+        # Ensure raw delivery while keeping /media/ intact for Cloudinary uploads
+        return url.replace('/image/upload/', '/raw/upload/')
 
 
 class SearchLog(models.Model):
