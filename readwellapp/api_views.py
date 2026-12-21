@@ -77,7 +77,8 @@ class UserLibraryUpdateAPIView(APIView):
         entry.save()
         return Response(UserBookSerializer(entry).data, status=status.HTTP_200_OK)
 
-    class UserLibraryRemoveAPIView(APIView):
+
+class UserLibraryRemoveAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
