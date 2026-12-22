@@ -84,10 +84,17 @@
                                 type="button" data-bs-toggle="dropdown" aria-expanded="false">
                             <i class="bi bi-person-circle me-1"></i>{{ user.full_name|truncatechars:14 }}
                         </button>
-                        <ul class="dropdown-menu dropdown-menu-end shadow border-0 p-1" style="min-width: 160px;">
+                        <ul class="dropdown-menu dropdown-menu-end shadow border-0 p-1" style="min-width: 170px;">
                             <li>
                                 <a class="dropdown-item rounded-2 small py-2" href="{% url 'profile' %}">
                                     <i class="bi bi-person me-2"></i>My Profile
+                                </a>
+                            </li>
+                            <li class="rw-apk-btn">
+                                <a class="dropdown-item rounded-2 small py-2 text-terracotta fw-semibold"
+                                   href="https://github.com/antonyrinoy/readwell/releases/download/v1.0.0/Readwell.apk"
+                                   download="Readwell.apk">
+                                    <i class="bi bi-android2 me-2"></i>Get Android App
                                 </a>
                             </li>
                             <li><hr class="dropdown-divider my-1"></li>
@@ -108,7 +115,12 @@
                     </button>
                 </div>
                 {% else %}
-                <div class="ms-auto d-flex gap-2">
+                <div class="ms-auto d-flex gap-2 align-items-center">
+                    <a href="https://github.com/antonyrinoy/readwell/releases/download/v1.0.0/Readwell.apk"
+                       download="Readwell.apk"
+                       class="rw-apk-btn btn btn-sm btn-outline-secondary rounded-pill px-3 text-nowrap">
+                        <i class="bi bi-android2 me-1"></i>Android App
+                    </a>
                     <a href="{% url 'login' %}" class="btn btn-sm btn-outline-secondary rounded-pill px-3">Login</a>
                     <a href="{% url 'register' %}" class="btn btn-sm btn-terracotta rounded-pill px-3">Request Account</a>
                 </div>
@@ -201,6 +213,11 @@
         (function() {
             const saved = localStorage.getItem('rw_theme') || 'light';
             document.documentElement.setAttribute('data-bs-theme', saved);
+        })();
+        (function() {
+            if (window.RW) {
+                document.querySelectorAll('.rw-apk-btn').forEach(el => el.classList.add('d-none'));
+            }
         })();
 
         function markNotificationsRead() {
