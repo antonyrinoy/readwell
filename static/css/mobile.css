@@ -6,34 +6,85 @@
 /* ---------- Phones and small tablets ---------- */
 @media (max-width: 991.98px), (hover: none) {
   .rw-aurora { display: none !important; }          /* big blurred animated background: the main cause of lag on phones */
+  .editorial-navbar, .editorial-navbar.is-scrolled {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .editorial-navbar.is-scrolled {
+    background-color: var(--rw-surface);
+  }
   body { overflow-x: clip; }
   * { -webkit-tap-highlight-color: transparent; }
-  .btn:not(.btn-sm):not(.btn-close) { min-height: 44px; }
-  .btn-sm { min-height: 38px; }
+  button, a, .dropdown-item { touch-action: manipulation; }
+  .btn:not(.btn-sm):not(.btn-close):not(.rounded-circle) { min-height: 44px; }
+  .btn-sm:not(.rounded-circle) { min-height: 38px; }
+  .btn-sm.rounded-circle {
+    width: 38px; height: 38px; min-width: 38px; min-height: 38px;
+    padding: 0; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
   input.form-control, select.form-select, textarea.form-control { font-size: 16px; }
-  .rw-reveal { transition-duration: .35s !important; }
+  .rw-reveal { transition-duration: .3s !important; }
 }
 
 /* ---------- Menu + dropdowns (the navbar collapses below 1200px) ---------- */
 @media (max-width: 1199.98px) {
-  .editorial-navbar .navbar-collapse { max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; padding-bottom: .5rem; }
-  .editorial-navbar .nav-link { padding: .65rem .9rem; }
-
-  /* Notifications and the account menu open as bottom sheets, so they can never run off the screen. */
-  .editorial-navbar .dropdown-menu {
-    position: fixed !important; inset: auto 0 0 0 !important;
-    width: auto !important; min-width: 0 !important; max-width: none !important; margin: 0 !important;
-    max-height: 70dvh !important; overflow-y: auto !important; overscroll-behavior: contain;
-    border-radius: 18px 18px 0 0 !important; z-index: 2050 !important;
-    padding-bottom: calc(.6rem + env(safe-area-inset-bottom)) !important;
-    box-shadow: 0 -10px 40px rgba(0, 0, 0, .28) !important;
+  .editorial-navbar .navbar-collapse {
+    max-height: calc(100dvh - 72px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: .5rem 0 .75rem;
   }
-  .editorial-navbar .dropdown-menu.show { animation: rw-sheet-up .28s cubic-bezier(.2, .8, .2, 1) both; }
-  .editorial-navbar .dropdown-menu .dropdown-item { padding: .7rem 1rem; white-space: normal; }
-  .rw-sheet-backdrop { position: fixed; inset: 0; z-index: 2040; background: rgba(0, 0, 0, .38); opacity: 0; transition: opacity .25s; }
-  .rw-sheet-backdrop.on { opacity: 1; }
+  .editorial-navbar .navbar-nav { gap: .2rem !important; }
+  .editorial-navbar .nav-pill-link { display: flex; padding: .6rem .9rem; }
+
+  .editorial-navbar .rw-nav-actions {
+    position: relative;
+    flex-wrap: wrap;
+    margin-top: .5rem;
+    padding-top: .75rem;
+    border-top: 1px solid var(--rw-border);
+    gap: .6rem !important;
+  }
+  .editorial-navbar .rw-nav-actions .btn.rounded-circle {
+    width: 40px; height: 40px; min-width: 40px; min-height: 40px;
+    padding: 0; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .editorial-navbar .rw-nav-actions .profile-dropdown .dropdown-toggle {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  /* Dropdowns open cleanly inside the menu bar without dimming the screen or clipping off-edge. */
+  .editorial-navbar .rw-nav-actions .dropdown { position: static; }
+  .editorial-navbar .dropdown-menu {
+    position: absolute !important;
+    inset: calc(100% + 8px) 0 auto 0 !important;
+    transform: none !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    max-height: 50dvh !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    border: 1px solid var(--rw-border) !important;
+    border-radius: 14px !important;
+    z-index: 1050 !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .14) !important;
+  }
+  .editorial-navbar .dropdown-menu.show {
+    animation: rw-drop-in .18s cubic-bezier(.2, .8, .2, 1) both;
+  }
+  .editorial-navbar .dropdown-menu .dropdown-item {
+    padding: .7rem 1rem;
+    white-space: normal;
+  }
 }
-@keyframes rw-sheet-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes rw-drop-in {
+  from { transform: translateY(-6px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
 
 /* ---------- Book popup: one scroll area, so reviews can be scrolled past ---------- */
 @media (max-width: 767.98px) {
@@ -52,8 +103,14 @@
     left: 8px !important; right: 8px !important; bottom: 8px !important;
     width: auto !important; max-width: none !important;
     height: min(72dvh, 560px) !important; max-height: calc(100dvh - 16px) !important;
+    will-change: transform, opacity;
   }
-  #rw-chatbot-widget:not(.d-none) { animation-duration: .22s !important; }
+  #rw-chat-messages {
+    contain: layout style;
+    -webkit-overflow-scrolling: touch;
+  }
+  #rw-chat-messages > div { animation-duration: .18s !important; }
+  #rw-chatbot-widget:not(.d-none) { animation-duration: .2s !important; }
   body:has(#rw-chatbot-widget:not(.d-none)) #rw-chat-bubble { display: none !important; }   /* the window has its own close button */
   #rw-chat-input { font-size: 16px; }
 }
@@ -67,5 +124,4 @@
 
 @media (prefers-reduced-motion: reduce) {
   .editorial-navbar .dropdown-menu.show { animation: none !important; }
-  .rw-sheet-backdrop { transition: none; }
 }

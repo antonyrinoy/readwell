@@ -44,14 +44,14 @@
                     {% endif %}
                 </ul>
 
-                <form class="d-flex me-3 my-2 my-xl-0" action="{% url 'explore' %}" method="GET">
+                <form class="d-flex me-xl-3 my-2 my-xl-0" action="{% url 'explore' %}" method="GET">
                     <div class="input-group input-group-sm">
                         <input type="text" name="q" class="form-control rounded-start-pill px-3" placeholder="Title, author, or ISBN...">
                         <button class="btn btn-terracotta rounded-end-pill px-3" type="submit"><i class="bi bi-search"></i></button>
                     </div>
                 </form>
 
-                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                <div class="rw-nav-actions d-flex align-items-center gap-2 flex-shrink-0">
                     <!-- Notifications Dropdown -->
                     <div class="dropdown">
                         <button class="btn btn-sm btn-outline-secondary rounded-circle position-relative" data-bs-toggle="dropdown" onclick="markNotificationsRead()">

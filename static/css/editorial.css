@@ -104,7 +104,9 @@ h1, h2, h3, h4, .brand-serif {
     color: var(--rw-accent);
 }
 
-.profile-dropdown:hover .dropdown-menu {
-    display: block;
-    margin-top: 0;
+@media (hover: hover) and (pointer: fine) {
+    .profile-dropdown:hover .dropdown-menu {
+        display: block;
+        margin-top: 0;
+    }
 }
