@@ -104,6 +104,62 @@ h1, h2, h3, h4, .brand-serif {
     color: var(--rw-accent);
 }
 
+.rw-nav-search .input-group {
+    flex-wrap: nowrap;
+}
+
+.rw-nav-search .form-control {
+    min-width: 0;
+}
+
+@media (min-width: 1200px) {
+    .editorial-navbar .navbar-brand {
+        font-size: 1.25rem !important;
+        margin-right: 0.5rem;
+    }
+
+    .editorial-navbar .navbar-nav {
+        flex-shrink: 0;
+    }
+
+    .editorial-navbar .nav-pill-link {
+        padding: 0.38rem 0.48rem;
+        font-size: 0.875rem;
+    }
+
+    .rw-nav-search {
+        flex: 0 1 185px;
+        min-width: 145px;
+    }
+
+    .editorial-navbar .rw-nav-actions .profile-dropdown .dropdown-toggle {
+        max-width: 145px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
+
+@media (min-width: 1400px) {
+    .editorial-navbar .navbar-brand {
+        font-size: 1.5rem !important;
+        margin-right: 1rem;
+    }
+
+    .editorial-navbar .nav-pill-link {
+        padding: 0.42rem 0.68rem;
+        font-size: 0.94rem;
+    }
+
+    .rw-nav-search {
+        flex: 0 1 240px;
+        min-width: 190px;
+    }
+
+    .editorial-navbar .rw-nav-actions .profile-dropdown .dropdown-toggle {
+        max-width: 180px;
+    }
+}
+
 @media (hover: hover) and (pointer: fine) {
     .profile-dropdown:hover .dropdown-menu {
         display: block;

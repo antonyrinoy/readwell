@@ -22,7 +22,7 @@
     <div id="global-csrf" class="d-none">{% csrf_token %}</div>
 
     <nav class="navbar navbar-expand-xl editorial-navbar sticky-top py-2">
-        <div class="container">
+        <div class="container-fluid px-3 px-xl-4" style="max-width: 1520px;">
             <a class="navbar-brand brand-serif fw-bold fs-4 text-terracotta d-flex align-items-center gap-2" href="{% url 'home' %}">
                 <i class="bi bi-journal-bookmark-fill"></i> ReadWell
             </a>
@@ -33,7 +33,7 @@
 
             <div class="collapse navbar-collapse" id="mainNav">
                 {% if user.is_authenticated %}
-                <ul class="navbar-nav me-auto mb-2 mb-xl-0 gap-1 ms-xl-3">
+                <ul class="navbar-nav me-auto mb-2 mb-xl-0 gap-1 ms-xl-2">
                     <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'home' %}active{% endif %}" href="{% url 'home' %}">Discover</a></li>
                     <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'explore' %}active{% endif %}" href="{% url 'explore' %}">Explore</a></li>
                     <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'library' %}active{% endif %}" href="{% url 'library' %}">My Shelves</a></li>
@@ -45,10 +45,10 @@
                     {% endif %}
                 </ul>
 
-                <form class="d-flex me-xl-3 my-2 my-xl-0" action="{% url 'explore' %}" method="GET">
-                    <div class="input-group input-group-sm">
-                        <input type="text" name="q" class="form-control rounded-start-pill px-3" placeholder="Title, author, or ISBN...">
-                        <button class="btn btn-terracotta rounded-end-pill px-3" type="submit"><i class="bi bi-search"></i></button>
+                <form class="rw-nav-search d-flex me-xl-2 my-2 my-xl-0" action="{% url 'explore' %}" method="GET">
+                    <div class="input-group input-group-sm flex-nowrap">
+                        <input type="text" name="q" class="form-control rounded-start-pill px-3" placeholder="Title, author, ISBN...">
+                        <button class="btn btn-terracotta rounded-end-pill px-3 flex-shrink-0" type="submit"><i class="bi bi-search"></i></button>
                     </div>
                 </form>
 
