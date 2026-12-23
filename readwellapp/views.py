@@ -1194,10 +1194,119 @@ def public_profile(request, username):
         'can_see_reads': can_see_reads,
         'read_books': read_books,
         'read_count': read_books.count() if can_see_reads else None,
+        'is_following': Follow.objects.filter(follower=request.user, following=profile_user).exists(),
+        'follower_count': Follow.objects.filter(following=profile_user).count(),
+        'following_count': Follow.objects.filter(follower=profile_user).count(),
         'favorites': favorites,
         'compat': compat,
         'shelf_picks': shelf_picks,
         'reviews': reviews,
         'achievements': achievements,
         'is_premium': is_premium,
+    })
+
+
+# ===================== Readers + Follow (added) =====================
+from .models import Follow
+
+
+def _visible_readers(request):
+    return User.objects.filter(Q(is_approved=True) | Q(is_staff=True), is_blocked=False).exclude(id=request.user.id)
+
+
+def _with_review_counts(qs):
+    return qs.annotate(review_count=Count('reviews', filter=Q(reviews__is_hidden=False), distinct=True))
+
+
+@login_required
+def readers(request):
+    """Search readers by name/username; without a query show similar-taste and active readers."""
+    q = (request.GET.get('q') or '').strip()[:60]
+    visible = _visible_readers(request)
+    with_counts = _with_review_counts(visible)
+
+    results, active, similar = [], [], []
+    if q:
+        results = list(with_counts.filter(Q(full_name__icontains=q) | Q(username__icontains=q))
+                       .order_by('-review_count', 'full_name')[:40])
+    else:
+        active = list(with_counts.filter(review_count__gt=0).order_by('-review_count', '-date_joined')[:12])
+
+        # Taste matches use only readers who chose to share what they've read.
+        cache_key = f'rw_similar_readers:{request.user.id}'
+        cached = cache.get(cache_key)
+        if cached is None:
+            cached = []
+            for u in visible.filter(show_read_books=True).order_by('-last_login')[:30]:
+                try:
+                    c = reader_compatibility(request.user, u)
+                except Exception:
+                    c = None
+                if c and c['score'] >= 30 and (c['shared_count'] or c['shared_genres']):
+                    cached.append({'user_id': u.id, 'score': c['score'],
+                                   'shared_count': c['shared_count'], 'shared_genres': c['shared_genres']})
+            cached = sorted(cached, key=lambda x: -x['score'])[:8]
+            cache.set(cache_key, cached, 600)
+        by_id = visible.in_bulk([x['user_id'] for x in cached])
+        similar = [dict(x, user=by_id[x['user_id']]) for x in cached if x['user_id'] in by_id]
+
+    following_ids = set(Follow.objects.filter(follower=request.user).values_list('following_id', flat=True))
+    return render(request, 'readers.html', {'q': q, 'results': results, 'active': active,
+                                            'similar': similar, 'following_ids': following_ids})
+
+
+@login_required
+@require_POST
+def toggle_follow(request, username):
+    target = get_object_or_404(User, Q(is_approved=True) | Q(is_staff=True), username__iexact=username, is_blocked=False)
+    if target.id == request.user.id:
+        return JsonResponse({'error': "You can't follow yourself."}, status=400)
+    link, created = Follow.objects.get_or_create(follower=request.user, following=target)
+    if created:
+        msg = f"{request.user.full_name} started following you."
+        recent = timezone.now() - timedelta(hours=24)
+        if not Notification.objects.filter(recipient=target, message=msg, created_at__gte=recent).exists():
+            Notification.objects.create(recipient=target, message=msg,
+                                        link=reverse('public_profile', args=[request.user.username]))
+        following = True
+    else:
+        link.delete()
+        following = False
+    return JsonResponse({'following': following, 'followers': Follow.objects.filter(following=target).count()})
+
+
+@login_required
+def following_feed(request):
+    ok = Q(following__is_approved=True) | Q(following__is_staff=True)
+    follows = list(Follow.objects.filter(ok, follower=request.user, following__is_blocked=False)
+                   .select_related('following').order_by('-created_at'))
+    followees = {f.following_id: f.following for f in follows}
+    ids = list(followees)
+
+    events = []
+    if ids:
+        for rv in (Review.objects.filter(user_id__in=ids, is_hidden=False)
+                   .select_related('book', 'user').order_by('-created_at')[:40]):
+            events.append({'when': rv.created_at, 'kind': 'review', 'user': rv.user, 'book': rv.book,
+                           'rating': rv.rating, 'text': rv.content})
+        sharers = [uid for uid, u in followees.items() if u.show_read_books]
+        if sharers:   # privacy: finished books only from readers who share their read list
+            for ub in (UserBook.objects.filter(user_id__in=sharers, status='R')
+                       .select_related('book', 'user').order_by('-updated_at')[:40]):
+                events.append({'when': ub.finished_at or ub.updated_at, 'kind': 'finished',
+                               'user': ub.user, 'book': ub.book})
+        for ua in (UserAchievement.objects.filter(user_id__in=ids, is_featured=True)
+                   .select_related('achievement', 'user').order_by('-unlocked_at')[:20]):
+            events.append({'when': ua.unlocked_at, 'kind': 'badge', 'user': ua.user, 'book': None,
+                           'icon': ua.achievement.icon, 'title': ua.achievement.title})
+        events.sort(key=lambda e: e['when'], reverse=True)
+
+    following_users = list(_with_review_counts(User.objects.filter(id__in=ids)))
+    order = {uid: i for i, uid in enumerate(ids)}
+    following_users.sort(key=lambda u: order.get(u.id, 0))
+    followers = list(_with_review_counts(User.objects.filter(
+        id__in=Follow.objects.filter(following=request.user).values('follower_id'), is_blocked=False)))
+    return render(request, 'following.html', {
+        'events': events[:60], 'following': following_users, 'followers': followers,
+        'following_ids': set(ids),
     })

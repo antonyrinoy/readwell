@@ -41,7 +41,16 @@
                 &bull; {{ reviews.count }} Review{{ reviews.count|pluralize }}
                 {% if is_self %}&bull; <a href="{% url 'profile' %}" class="text-terracotta text-decoration-none">Edit privacy</a>{% endif %}
             </p>
-            {% if profile_user.bio %}<p class="mb-2">{{ profile_user.bio }}</p>{% endif %}
+            <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+    {% if not is_self %}
+    <button type="button" id="follow-btn" class="btn btn-sm rounded-pill px-4 {% if is_following %}btn-outline-secondary{% else %}btn-terracotta{% endif %}"
+            data-username="{{ profile_user.username }}" onclick="toggleFollow(this)">
+        <i class="bi {% if is_following %}bi-person-check{% else %}bi-person-plus{% endif %} me-1"></i><span>{% if is_following %}Following{% else %}Follow{% endif %}</span>
+    </button>
+    {% endif %}
+    <span class="small text-muted"><strong id="follower-count" class="text-body">{{ follower_count }}</strong> <span id="follower-label">follower{{ follower_count|pluralize }}</span> &bull; <strong class="text-body">{{ following_count }}</strong> following</span>
+</div>
+{% if profile_user.bio %}<p class="mb-2">{{ profile_user.bio }}</p>{% endif %}
             <div class="d-flex flex-wrap gap-2">
                 {% for ua in achievements %}
                 <span class="badge bg-warning-subtle text-warning-emphasis border px-2 py-1"
@@ -164,5 +173,22 @@
     document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => {
         new bootstrap.Tooltip(el);
     });
+
+    function toggleFollow(btn) {
+        btn.disabled = true;
+        fetch('/follow/' + encodeURIComponent(btn.dataset.username) + '/', { method: 'POST', headers: { 'X-CSRFToken': getCsrf() } })
+            .then(r => r.json().then(d => ({ ok: r.ok, d: d })))
+            .then(res => {
+                if (!res.ok) throw new Error(res.d.error || 'Could not update follow.');
+                const on = res.d.following;
+                btn.className = 'btn btn-sm rounded-pill px-4 ' + (on ? 'btn-outline-secondary' : 'btn-terracotta');
+                btn.querySelector('i').className = 'bi me-1 ' + (on ? 'bi-person-check' : 'bi-person-plus');
+                btn.querySelector('span').textContent = on ? 'Following' : 'Follow';
+                document.getElementById('follower-count').textContent = res.d.followers;
+                document.getElementById('follower-label').textContent = res.d.followers === 1 ? 'follower' : 'followers';
+            })
+            .catch(e => alert(e.message))
+            .finally(() => { btn.disabled = false; });
+    }
 </script>
 {% endblock %}

@@ -37,6 +37,7 @@
                     <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'home' %}active{% endif %}" href="{% url 'home' %}">Discover</a></li>
                     <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'explore' %}active{% endif %}" href="{% url 'explore' %}">Explore</a></li>
                     <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'library' %}active{% endif %}" href="{% url 'library' %}">My Shelves</a></li>
+                    <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'readers' %}active{% endif %}" href="{% url 'readers' %}"><i class="bi bi-people me-1"></i>Readers</a></li>
                     <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'ai_concierge' %}active{% endif %}" href="{% url 'ai_concierge' %}"><i class="bi bi-stars me-1"></i>AI Concierge</a></li>
                     <li class="nav-item"><a class="nav-pill-link {% if request.resolver_match.url_name == 'premium_plans' %}active{% endif %}" href="{% url 'premium_plans' %}"><i class="bi bi-gem me-1 text-warning"></i>Premium</a></li>
                     {% if user.is_staff %}
@@ -90,6 +91,16 @@
                             <li>
                                 <a class="dropdown-item rounded-2 small py-2" href="{% url 'profile' %}">
                                     <i class="bi bi-person me-2"></i>My Profile
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item rounded-2 small py-2" href="{% url 'following_feed' %}">
+                                    <i class="bi bi-rss me-2"></i>Following
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item rounded-2 small py-2" href="{% url 'readers' %}">
+                                    <i class="bi bi-people me-2"></i>Find Readers
                                 </a>
                             </li>
                             <li class="rw-apk-btn">
@@ -280,9 +291,9 @@
                                 const replies = Array.isArray(c.replies) ? c.replies : [];
                                 return `
                                     <div class="ms-3 mt-2 ps-2 border-start">
-                                        <div class="small"><strong>${esc(c.user)}</strong> <span class="text-muted">${esc(c.created_at)}</span></div>
+                                        <div class="small"><strong><a href="/reader-profile/${encodeURIComponent(c.username || '')}/" class="text-decoration-none text-body">${esc(c.user)}</a></strong> <span class="text-muted">${esc(c.created_at)}</span></div>
                                         <div class="small">${esc(c.content)}</div>
-                                        ${replies.map(rep => `<div class="ms-3 mt-1 small text-muted">↳ <strong>${esc(rep.user)}:</strong> ${esc(rep.content)}</div>`).join('')}
+                                        ${replies.map(rep => `<div class="ms-3 mt-1 small text-muted">↳ <strong><a href="/reader-profile/${encodeURIComponent(rep.username || '')}/" class="text-decoration-none text-body">${esc(rep.user)}</a>:</strong> ${esc(rep.content)}</div>`).join('')}
                                     </div>`;
                             }).join('');
 

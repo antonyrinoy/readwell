@@ -31,6 +31,9 @@ urlpatterns = [
     path('review/report/<int:review_id>/', views.report_review, name='report_review'),
     path('review/comment/<int:review_id>/', views.add_comment, name='add_comment'),
     path('reader-profile/<str:username>/', views.public_profile, name='public_profile'),
+    path('readers/', views.readers, name='readers'),
+    path('follow/<str:username>/', views.toggle_follow, name='toggle_follow'),
+    path('following/', views.following_feed, name='following_feed'),
 
     # Personal Profile, Stats & Notifications
     path('profile/', views.user_profile, name='profile'),

@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% block title %}Find Readers — ReadWell{% endblock %}
+
+{% block content %}
+<div class="bg-editorial-card p-4 p-md-5 mb-4 shadow-sm">
+    <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis px-3 py-2 mb-2"><i class="bi bi-people me-1"></i>Readers</span>
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2"><h2 class="fw-bold mb-1">Find readers</h2><a href="{% url 'following_feed' %}" class="btn btn-sm btn-outline-secondary rounded-pill px-3"><i class="bi bi-rss me-1"></i>My feed</a></div>
+    <p class="text-muted mb-3">Search by name or username, and see what other people think of the books you love.</p>
+    <form method="get" action="{% url 'readers' %}" class="d-flex gap-2" role="search">
+        <input type="search" name="q" value="{{ q }}" maxlength="60" class="form-control rounded-pill px-4" placeholder="Search readers by name or @username..." aria-label="Search readers" autofocus>
+        <button class="btn btn-terracotta rounded-pill px-4" type="submit"><i class="bi bi-search me-1"></i>Search</button>
+    </form>
+</div>
+
+{% if q %}
+    <h5 class="fw-bold mb-3">{{ results|length }} reader{{ results|length|pluralize }} matching &ldquo;{{ q }}&rdquo;</h5>
+    {% include '_reader_cards.html' with people=results %}
+    {% if not results %}
+    <div class="bg-editorial-card p-4 text-center text-muted">
+        <i class="bi bi-person-x fs-2 d-block mb-2"></i>
+        No readers found. Try part of a name or a different spelling.
+    </div>
+    {% endif %}
+{% else %}
+    {% if similar %}
+    <section class="mb-5">
+        <h5 class="fw-bold mb-1"><i class="bi bi-stars text-terracotta me-2"></i>Readers with a similar taste</h5>
+        <p class="text-muted small mb-3">Only readers who chose to share their read books are matched.</p>
+        <div class="row row-cols-1 row-cols-md-2 g-3">
+            {% for item in similar %}
+            <div class="col">
+                <a href="{% url 'public_profile' item.user.username %}" class="text-decoration-none text-body">
+                    <div class="bg-editorial-card p-3 d-flex align-items-center gap-3 h-100">
+                        {% include '_reader_avatar.html' with u=item.user %}
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="fw-semibold text-truncate">{{ item.user.full_name }}</div>
+                            <div class="text-muted small text-truncate">@{{ item.user.username }}</div>
+                            <div class="small text-muted mt-1">
+                                {% if item.shared_count %}{{ item.shared_count }} book{{ item.shared_count|pluralize }} in common{% endif %}
+                                {% if item.shared_count and item.shared_genres %}&bull;{% endif %}
+                                {% if item.shared_genres %}{{ item.shared_genres|join:", " }}{% endif %}
+                            </div>
+                        </div>
+                        <span class="badge rounded-pill px-3 py-2 text-white" style="background: linear-gradient(135deg, #ea580c, #db2777);">{{ item.score }}% match</span>
+                    </div>
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    {% if active %}
+    <section class="mb-5">
+        <h5 class="fw-bold mb-3"><i class="bi bi-chat-quote text-terracotta me-2"></i>Active reviewers</h5>
+        {% include '_reader_cards.html' with people=active %}
+    </section>
+    {% endif %}
+
+    {% if not similar and not active %}
+    <div class="bg-editorial-card p-4 text-center text-muted">
+        <i class="bi bi-people fs-2 d-block mb-2"></i>
+        No readers to show yet. Search for someone by name, or click a reviewer's name on any book.
+    </div>
+    {% endif %}
+{% endif %}
+{% endblock %}

@@ -1,6 +1,18 @@
 {# Whole recommendation block. Rendered inside home.html and returned alone by /recommendations/ #}
 <div id="rw-recs" data-needs-expand="{% if recs.needs_expand %}1{% endif %}">
 
+{% if recs.following %}
+    <section class="mb-5">
+        <div class="mb-3">
+            <h5 class="fw-bold mb-0"><i class="bi bi-person-heart text-terracotta me-2"></i>Loved by readers you follow</h5>
+            <small class="text-muted">Books they rated 4&#9733; or higher that aren't on your shelves yet</small>
+        </div>
+        <div class="row row-cols-2 row-cols-sm-3 row-cols-md-6 g-3">
+            {% for item in recs.following %}{% include '_rec_card.html' %}{% endfor %}
+        </div>
+    </section>
+{% endif %}
+
 {% if recs.personal %}
 
     <!-- Reading DNA -->

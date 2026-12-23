@@ -35,3 +35,6 @@ admin.site.register(ChatMessage)
 from .models import BookView, HiddenRecommendation
 admin.site.register(BookView)
 admin.site.register(HiddenRecommendation)
+
+from .models import Follow
+admin.site.register(Follow)

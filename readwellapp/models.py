@@ -238,3 +238,20 @@ class HiddenRecommendation(models.Model):
 
     class Meta:
         unique_together = ('user', 'book')
+
+
+# ===================== Follow (added) =====================
+from django.conf import settings as _soc_settings
+
+
+class Follow(models.Model):
+    """follower -> following. Powers the follow button, the feed and 'loved by readers you follow'."""
+    follower = models.ForeignKey(_soc_settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='following_links')
+    following = models.ForeignKey(_soc_settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='follower_links')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('follower', 'following')
+
+    def __str__(self):
+        return f"{self.follower_id} -> {self.following_id}"

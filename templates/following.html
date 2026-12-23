@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% block title %}Following — ReadWell{% endblock %}
+
+{% block content %}
+<div class="bg-editorial-card p-4 p-md-5 mb-4 shadow-sm">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+        <div>
+            <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis px-3 py-2 mb-2"><i class="bi bi-rss me-1"></i>Your feed</span>
+            <h2 class="fw-bold mb-1">What readers you follow are up to</h2>
+            <p class="text-muted mb-0">Reviews, finished books and badges from the people you follow.</p>
+        </div>
+        <a href="{% url 'readers' %}" class="btn btn-terracotta btn-sm rounded-pill px-3"><i class="bi bi-person-plus me-1"></i>Find readers</a>
+    </div>
+</div>
+
+<ul class="nav nav-pills mb-4 gap-2" role="tablist">
+    <li class="nav-item"><button class="nav-link active rounded-pill" data-bs-toggle="pill" data-bs-target="#tab-feed" type="button">Activity</button></li>
+    <li class="nav-item"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#tab-following" type="button">Following <span class="badge bg-secondary-subtle text-body ms-1">{{ following|length }}</span></button></li>
+    <li class="nav-item"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#tab-followers" type="button">Followers <span class="badge bg-secondary-subtle text-body ms-1">{{ followers|length }}</span></button></li>
+</ul>
+
+<div class="tab-content">
+    <div class="tab-pane fade show active" id="tab-feed">
+        {% for e in events %}
+        <div class="bg-editorial-card p-3 mb-3 shadow-sm">
+            <div class="d-flex gap-3">
+                {% include '_reader_avatar.html' with u=e.user %}
+                <div class="flex-grow-1" style="min-width: 0;">
+                    <div class="small">
+                        <a href="{% url 'public_profile' e.user.username %}" class="fw-bold text-decoration-none text-body">{{ e.user.full_name }}</a>
+                        {% if e.kind == 'review' %}reviewed
+                            <a href="#" class="fw-semibold text-decoration-none text-terracotta" onclick="openBookPopup('{{ e.book.google_books_id }}'); return false;">{{ e.book.title }}</a>
+                            <span class="text-warning ms-1">{{ e.rating }}&#9733;</span>
+                        {% elif e.kind == 'finished' %}finished reading
+                            <a href="#" class="fw-semibold text-decoration-none text-terracotta" onclick="openBookPopup('{{ e.book.google_books_id }}'); return false;">{{ e.book.title }}</a>
+                        {% else %}unlocked the <span class="fw-semibold"><i class="bi {{ e.icon }} me-1"></i>{{ e.title }}</span> badge{% endif %}
+                        <span class="text-muted ms-1">&middot; {{ e.when|timesince }} ago</span>
+                    </div>
+                    {% if e.kind == 'review' and e.text %}<p class="small mt-2 mb-0">{{ e.text|truncatechars:240 }}</p>{% endif %}
+                </div>
+                {% if e.book %}
+                <div style="width: 46px; flex-shrink: 0; cursor: pointer;" onclick="openBookPopup('{{ e.book.google_books_id }}')">
+                    {% if e.book.display_cover %}<img src="{{ e.book.display_cover }}" alt="{{ e.book.title }}" class="rounded shadow-sm" style="width: 46px; height: 68px; object-fit: cover;">{% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% empty %}
+        <div class="bg-editorial-card p-4 text-center text-muted">
+            <i class="bi bi-rss fs-2 d-block mb-2"></i>
+            {% if following %}Nothing new yet. When the readers you follow review or finish books, it shows up here.
+            {% else %}You're not following anyone yet. <a href="{% url 'readers' %}" class="text-terracotta">Find readers</a> or click a reviewer's name on any book.{% endif %}
+        </div>
+        {% endfor %}
+        {% if events %}<p class="text-muted small text-center mt-2">Finished books only appear for readers who chose to share what they've read.</p>{% endif %}
+    </div>
+
+    <div class="tab-pane fade" id="tab-following">
+        {% if following %}{% include '_reader_cards.html' with people=following %}
+        {% else %}<div class="bg-editorial-card p-4 text-center text-muted">You're not following anyone yet.</div>{% endif %}
+    </div>
+
+    <div class="tab-pane fade" id="tab-followers">
+        {% if followers %}{% include '_reader_cards.html' with people=followers %}
+        {% else %}<div class="bg-editorial-card p-4 text-center text-muted">No followers yet. Write reviews and share your shelves to get noticed.</div>{% endif %}
+    </div>
+</div>
+{% endblock %}

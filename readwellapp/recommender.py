@@ -543,7 +543,7 @@ def _popular(sig, limit=12):
     return out
 
 
-def build_home_recommendations(user, refresh=False, use_cache=True):
+def _build_home_recommendations_core(user, refresh=False, use_cache=True):
     """Everything the home page needs, in one dict. Cached for a few minutes; invalidated by signals."""
     key = cache_key(user.id)
     if use_cache and not refresh:
@@ -724,3 +724,38 @@ def picks_from_reader_shelf(viewer, other, limit=6):
     score_of = {book_key(b): float(S['final'][i]) for i, b in enumerate(S['books'])}
     cands.sort(key=lambda b: -score_of.get(book_key(b), 0.0))
     return cands[:limit]
+
+
+# ===================== Readers you follow (added) =====================
+def followed_picks(user, limit=8):
+    """Books that readers you follow rated 4+ stars and that aren't on your shelves yet."""
+    from .models import Follow
+    ids = list(Follow.objects.filter(follower=user).values_list('following_id', flat=True))
+    if not ids:
+        return []
+    sig = collect_signals(user)
+    reviews = (Review.objects.filter(user_id__in=ids, is_hidden=False, rating__gte=4, user__is_blocked=False)
+               .select_related('book', 'user').order_by('-rating', '-created_at')[:80])
+    seen, out = set(), []
+    for rv in reviews:
+        k = book_key(rv.book)
+        if k in sig.exclude_keys or k in seen:
+            continue
+        seen.add(k)
+        who = (rv.user.full_name or rv.user.username).split()[0]
+        out.append({'book': rv.book, 'match': None, 'reviewer': rv.user,
+                    'reasons': [('follow', f"{who} rated it {rv.rating}\u2605")]})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def build_home_recommendations(user, refresh=False, use_cache=True):
+    result = _build_home_recommendations_core(user, refresh=refresh, use_cache=use_cache)
+    result = dict(result)
+    try:
+        result['following'] = followed_picks(user)
+    except Exception as exc:
+        print(f'[Recommender] followed_picks failed: {exc}')
+        result['following'] = []
+    return result
