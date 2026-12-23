@@ -71,7 +71,7 @@
         </div>
 
         <!-- Change Password -->
-        <div class="bg-editorial-card p-4 shadow-sm">
+        <div class="bg-editorial-card p-4 shadow-sm mb-4">
             <h6 class="fw-bold mb-3">Security</h6>
             <form method="POST">
                 {% csrf_token %}
@@ -80,6 +80,21 @@
                 <button type="submit" class="btn btn-outline-secondary btn-sm w-100 rounded-pill">Update Password</button>
             </form>
         </div>
+
+        {% if not user.is_staff %}
+        <!-- Danger Zone: Self Delete Account -->
+        <div class="bg-editorial-card p-4 shadow-sm border-danger border-opacity-50">
+            <h6 class="fw-bold text-danger mb-2"><i class="bi bi-exclamation-triangle me-1"></i>Delete Account</h6>
+            <p class="small text-muted mb-3">
+                Permanently delete your account, shelves, reviews, comments, bookmarks, badges, and chat history.
+                You can sign up again later with the same email for a completely fresh account.
+            </p>
+            <button type="button" class="btn btn-outline-danger btn-sm w-100 rounded-pill"
+                    data-bs-toggle="modal" data-bs-target="#deleteAccountModal">
+                <i class="bi bi-trash me-1"></i>Delete My Account
+            </button>
+        </div>
+        {% endif %}
     </div>
 
     <!-- Right Column: Achievements, Charts & My Reviews -->
@@ -187,6 +202,51 @@
 {% endblock %}
 
 {% block extra_scripts %}
+{% if not user.is_staff %}
+<!-- Irreversible Delete Account Confirmation Modal -->
+<div class="modal fade" id="deleteAccountModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-editorial-card shadow-lg border-danger">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold text-danger"><i class="bi bi-exclamation-octagon me-2"></i>Permanently Delete Account?</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form action="{% url 'delete_own_account' %}" method="POST">
+                {% csrf_token %}
+                <div class="modal-body small">
+                    <div class="alert alert-danger py-2 mb-3">
+                        <strong>Warning: This cannot be undone.</strong>
+                        Deleting your account permanently wipes all of your data — reading shelves, reviews, comments,
+                        bookmarks, followers, badges, chat history, and subscription details.
+                    </div>
+                    <p class="text-muted mb-3">
+                        If you change your mind later, you can create a brand new account using <strong>{{ user.email }}</strong>,
+                        starting completely fresh with no previous data.
+                    </p>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="confirmIrreversible" name="confirm_irreversible" required>
+                        <label class="form-check-label" for="confirmIrreversible">
+                            I understand this action is permanent and irreversible.
+                        </label>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold mb-1">Type <code>DELETE</code> to confirm</label>
+                        <input type="text" name="confirm_text" class="form-control form-control-sm" placeholder="DELETE" pattern="DELETE" required>
+                    </div>
+                    <div class="mb-1">
+                        <label class="form-label fw-semibold mb-1">Enter your password</label>
+                        <input type="password" name="password" class="form-control form-control-sm" placeholder="Current password" required>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Keep My Account</button>
+                    <button type="submit" class="btn btn-sm btn-danger rounded-pill px-3">Permanently Delete</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
 <div id="chart-data"
      data-genre-labels='{{ genre_labels }}'
      data-genre-values='{{ genre_data }}'

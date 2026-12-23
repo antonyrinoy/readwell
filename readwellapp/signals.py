@@ -67,20 +67,13 @@ def handle_review_report(sender, instance, created, **kwargs):
     if not created:
         return
     review = instance.review
+    # Hide pending admin review after 3+ reports, but only strike/block when admin deletes it.
     if review.reports.count() >= 3 and not review.is_hidden:
         review.is_hidden = True
         review.save()
-
-        author = review.user
-        author.violation_count += 1
-        if author.violation_count >= 3:
-            author.is_blocked = True
-            author.is_active = False
-        author.save()
-
         Notification.objects.create(
-            recipient=author,
-            message=f"Your review on '{review.book.title}' was hidden after multiple reports.",
+            recipient=review.user,
+            message=f"Your review on '{review.book.title}' was temporarily hidden pending moderator review.",
             link="/profile/"
         )
 

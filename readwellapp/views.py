@@ -21,16 +21,17 @@ from .recommender import (
 )
 from django.http import JsonResponse
 from django.urls import reverse
-from django.contrib.auth import login, authenticate, update_session_auth_hash
+from django.contrib.auth import login, logout, authenticate, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.views.decorators.http import require_POST
 from django.contrib import messages
-from django.db.models import Count, Q
+from django.db.models import Count, Q, Case, When
 from django.db.models.functions import TruncDay, TruncMonth
 from .models import (
     User, Book, SearchLog, UserBook, Review, ReviewComment,
-    ReviewReport, Notification, Subscription, ReadingBookmark, UserAchievement, ChatMessage
+    ReviewReport, Notification, Subscription, ReadingBookmark, UserAchievement,
+    ChatMessage, UnblockAppeal
 )
 from .services import (
     search_and_cache_books, get_or_fetch_book, get_recommended_books,
@@ -113,14 +114,93 @@ def register_request(request):
     return render(request, 'register.html')
 
 
+def _auto_delete_days():
+    return getattr(settings, 'BLOCKED_AUTO_DELETE_DAYS', 30)
+
+
+def _blocked_deadline_info(user):
+    """Return (delete_on datetime, days_left int) for a blocked user."""
+    days = _auto_delete_days()
+    base = user.blocked_at or timezone.now()
+    delete_on = base + timedelta(days=days)
+    remaining_secs = (delete_on - timezone.now()).total_seconds()
+    days_left = max(0, int((remaining_secs + 86399) // 86400)) if remaining_secs > 0 else 0
+    return delete_on, days_left
+
+
+def _permanently_delete_user(user):
+    """Delete a user's avatar file (best-effort) and permanently remove the DB row."""
+    if user.avatar:
+        try:
+            user.avatar.delete(save=False)
+        except Exception:
+            pass
+    user.delete()
+
+
+def purge_expired_blocked_users(force=False):
+    """Delete blocked non-staff accounts past retention period with no pending appeal."""
+    cache_key = 'rw_purge_blocked_ts'
+    if not force and cache.get(cache_key):
+        return 0
+    try:
+        now = timezone.now()
+        # Ensure legacy blocked rows have a timestamp so they get a full grace period.
+        User.objects.filter(is_blocked=True, blocked_at__isnull=True).update(blocked_at=now)
+        cutoff = now - timedelta(days=_auto_delete_days())
+        expired = (
+            User.objects.filter(is_blocked=True, is_staff=False, blocked_at__lte=cutoff)
+            .exclude(appeals__status='pending')
+            .distinct()
+        )
+        count = 0
+        for u in list(expired):
+            _permanently_delete_user(u)
+            count += 1
+        cache.set(cache_key, now.isoformat(), 6 * 3600)
+        return count
+    except Exception as exc:
+        print(f"[Auto-purge blocked users failed]: {exc}")
+        return 0
+
+
+def _build_blocked_login_context(user):
+    if not user.blocked_at:
+        user.blocked_at = timezone.now()
+        user.save(update_fields=['blocked_at'])
+    delete_on, days_left = _blocked_deadline_info(user)
+    latest_appeal = user.appeals.first()
+    has_pending = user.appeals.filter(status='pending').exists()
+    return {
+        'blocked_info': {
+            'email': user.email,
+            'full_name': user.full_name,
+            'reason': user.blocked_reason or 'Blocked by moderator due to policy violations.',
+            'blocked_at': user.blocked_at,
+            'delete_on': delete_on,
+            'days_left': days_left,
+            'violation_count': user.violation_count,
+            'latest_appeal': latest_appeal,
+            'has_pending_appeal': has_pending,
+            'auto_delete_days': _auto_delete_days(),
+        }
+    }
+
+
 def login_view(request):
+    purge_expired_blocked_users()
     if request.method == "POST":
         email = request.POST.get('email', '').strip().lower()
         password = request.POST.get('password', '')
         existing_user = User.objects.filter(email=email).first()
 
         if existing_user and existing_user.is_blocked:
-            messages.error(request, "Your account is blocked due to policy violations.")
+            if existing_user.check_password(password):
+                ctx = _build_blocked_login_context(existing_user)
+                ctx['prefill_email'] = email
+                ctx['prefill_password'] = password
+                return render(request, 'login.html', ctx)
+            messages.error(request, "Invalid email or password.")
             return render(request, 'login.html')
 
         user = authenticate(request, username=email, password=password)
@@ -137,6 +217,31 @@ def login_view(request):
         else:
             messages.error(request, "Invalid email or password.")
     return render(request, 'login.html')
+
+
+@require_POST
+def submit_appeal(request):
+    email = request.POST.get('email', '').strip().lower()
+    password = request.POST.get('password', '')
+    note = request.POST.get('message', '').strip()[:1000]
+
+    user = User.objects.filter(email=email, is_blocked=True, is_staff=False).first()
+    if not user or not user.check_password(password):
+        messages.error(request, "Could not verify your account credentials. Please sign in again to submit an appeal.")
+        return redirect('login')
+
+    if user.appeals.filter(status='pending').exists():
+        messages.info(request, "You already have a pending appeal under review.")
+    elif len(note) < 5:
+        messages.error(request, "Please write a brief explanation (at least 5 characters) for your appeal.")
+    else:
+        UnblockAppeal.objects.create(user=user, message=note)
+        messages.success(request, "Your appeal ticket has been submitted to the admin team. Automatic deletion is paused while it is reviewed.")
+
+    ctx = _build_blocked_login_context(user)
+    ctx['prefill_email'] = email
+    ctx['prefill_password'] = password
+    return render(request, 'login.html', ctx)
 
 
 # --- DISCOVERY & HOME FEED ---
@@ -514,13 +619,33 @@ def delete_review(request, review_id):
     review = get_object_or_404(Review, id=review_id)
     if request.user.is_staff or review.user == request.user:
         if request.user.is_staff and review.user != request.user:
-            review.user.violation_count += 1
-            if review.user.violation_count >= 3:
-                review.user.is_blocked = True
-                review.user.is_active = False
-            review.user.save()
+            author = review.user
+            book_title = review.book.title
+            author.violation_count += 1
+            blocked_now = False
+            if author.violation_count >= 3:
+                author.is_blocked = True
+                author.is_active = False
+                author.blocked_at = author.blocked_at or timezone.now()
+                author.blocked_reason = "Reached 3 community guideline strikes."
+                blocked_now = True
+            author.save()
+            Notification.objects.create(
+                recipient=author,
+                message=(
+                    f"Your review on '{book_title}' was removed by a moderator "
+                    f"(strike {author.violation_count}/3)."
+                    + (" Your account has been blocked." if blocked_now else "")
+                ),
+                link="/profile/",
+            )
+            if blocked_now:
+                messages.warning(request, f"Review deleted. {author.full_name} reached 3 strikes and has been blocked.")
+            else:
+                messages.success(request, f"Review deleted and strike {author.violation_count}/3 added to {author.full_name}.")
+        else:
+            messages.success(request, "Review removed.")
         review.delete()
-        messages.success(request, "Review removed.")
     return redirect(request.META.get('HTTP_REFERER', 'profile'))
 
 
@@ -531,11 +656,29 @@ def report_review(request, review_id):
     if review.user == request.user:
         return JsonResponse({'success': False, 'error': 'You cannot report your own review.'}, status=400)
 
-    _, created = ReviewReport.objects.get_or_create(review=review, reported_by=request.user)
+    reason = ''
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body or '{}')
+            reason = str(payload.get('reason', '')).strip()
+        except ValueError:
+            reason = ''
+    else:
+        reason = request.POST.get('reason', '').strip()
+
+    reason = reason[:255]
+    if len(reason) < 3:
+        return JsonResponse({'success': False, 'error': 'Please add a short note explaining why you are reporting this review.'}, status=400)
+
+    _, created = ReviewReport.objects.get_or_create(
+        review=review,
+        reported_by=request.user,
+        defaults={'reason': reason},
+    )
     if not created:
         return JsonResponse({'success': False, 'error': 'You already reported this review.'}, status=400)
 
-    return JsonResponse({'success': True, 'message': 'Review reported to moderators.'})
+    return JsonResponse({'success': True, 'message': 'Review reported with your note. Moderators will review it shortly.'})
 
 
 @login_required
@@ -658,6 +801,32 @@ def user_profile(request):
         'month_labels': json.dumps(month_labels),
         'month_data': json.dumps(month_data),
     })
+
+
+@login_required
+@require_POST
+def delete_own_account(request):
+    user = request.user
+    if user.is_staff:
+        messages.error(request, "Admin accounts cannot be self-deleted from here.")
+        return redirect('profile')
+
+    confirm_text = request.POST.get('confirm_text', '').strip().upper()
+    password = request.POST.get('password', '')
+    understood = request.POST.get('confirm_irreversible') == 'on'
+
+    if not understood or confirm_text != 'DELETE':
+        messages.error(request, "Please check the confirmation box and type DELETE to permanently remove your account.")
+        return redirect('profile')
+
+    if not user.check_password(password):
+        messages.error(request, "Incorrect password. Your account was not deleted.")
+        return redirect('profile')
+
+    logout(request)
+    _permanently_delete_user(user)
+    messages.success(request, "Your account and all associated data have been permanently deleted. You can register fresh anytime with the same email.")
+    return redirect('login')
 
 
 @login_required
@@ -796,6 +965,10 @@ def admin_panel(request):
     if not request.user.is_staff:
         return redirect('home')
 
+    purged = purge_expired_blocked_users()
+    if purged:
+        messages.info(request, f"Automatically removed {purged} expired blocked account(s).")
+
     today = timezone.now().date()
     start_date = today - timedelta(days=13)
     daily_regs = (
@@ -820,13 +993,44 @@ def admin_panel(request):
         Review.objects.annotate(report_count=Count('reports'))
         .filter(Q(report_count__gt=0) | Q(is_hidden=True))
         .select_related('user', 'book')
-        .order_by('-report_count')
+        .prefetch_related('reports__reported_by')
+        .order_by('-report_count', '-created_at')
     )
 
+    non_staff = User.objects.filter(is_staff=False)
+    pending_users = non_staff.filter(is_approved=False, is_blocked=False).order_by('-date_joined')
+    active_users = non_staff.filter(is_approved=True, is_blocked=False).order_by('-date_joined')
+    blocked_qs = (
+        non_staff.filter(is_blocked=True)
+        .prefetch_related('appeals')
+        .order_by('-blocked_at', '-date_joined')
+    )
+
+    blocked_users = []
+    for bu in blocked_qs:
+        delete_on, days_left = _blocked_deadline_info(bu)
+        user_appeals = list(bu.appeals.all())
+        bu.delete_on = delete_on
+        bu.days_left = days_left
+        bu.has_pending_appeal = any(a.status == 'pending' for a in user_appeals)
+        bu.latest_appeal = user_appeals[0] if user_appeals else None
+        blocked_users.append(bu)
+
+    appeals = (
+        UnblockAppeal.objects.select_related('user')
+        .annotate(status_order=Case(When(status='pending', then=0), default=1))
+        .order_by('status_order', '-created_at')
+    )
+    pending_appeals_count = UnblockAppeal.objects.filter(status='pending').count()
+
     return render(request, 'admin_panel.html', {
-        'pending_users': User.objects.filter(is_approved=False, is_staff=False),
+        'pending_users': pending_users,
+        'active_users': active_users,
+        'blocked_users': blocked_users,
         'reported_reviews': reported_reviews,
-        'all_users': User.objects.filter(is_staff=False).order_by('-date_joined'),
+        'appeals': appeals,
+        'pending_appeals_count': pending_appeals_count,
+        'auto_delete_days': _auto_delete_days(),
         'ebooks': Book.objects.filter(is_premium_ebook=True),
         'reg_labels': json.dumps(reg_labels),
         'reg_data': json.dumps(reg_data),
@@ -839,7 +1043,7 @@ def admin_panel(request):
 @require_POST
 def approve_user(request, user_id):
     if request.user.is_staff:
-        u = get_object_or_404(User, id=user_id)
+        u = get_object_or_404(User, id=user_id, is_staff=False)
         u.is_approved = True
         u.save()
         messages.success(request, f"Approved {u.full_name}.")
@@ -850,9 +1054,9 @@ def approve_user(request, user_id):
 @require_POST
 def deny_user(request, user_id):
     if request.user.is_staff:
-        u = get_object_or_404(User, id=user_id)
-        u.delete()
-        messages.warning(request, "Registration request denied.")
+        u = get_object_or_404(User, id=user_id, is_staff=False)
+        _permanently_delete_user(u)
+        messages.warning(request, "Registration request denied and removed.")
     return redirect('admin_panel')
 
 
@@ -860,11 +1064,14 @@ def deny_user(request, user_id):
 @require_POST
 def block_user(request, user_id):
     if request.user.is_staff:
-        u = get_object_or_404(User, id=user_id)
+        u = get_object_or_404(User, id=user_id, is_staff=False)
+        reason = request.POST.get('reason', '').strip()[:255]
         u.is_blocked = True
         u.is_active = False
+        u.blocked_at = timezone.now()
+        u.blocked_reason = reason or 'Blocked by moderator.'
         u.save()
-        messages.success(request, f"Blocked {u.full_name}.")
+        messages.success(request, f"Blocked {u.full_name}. Account will auto-delete in {_auto_delete_days()} days unless unblocked or appealed.")
     return redirect('admin_panel')
 
 
@@ -872,12 +1079,74 @@ def block_user(request, user_id):
 @require_POST
 def unblock_user(request, user_id):
     if request.user.is_staff:
-        u = get_object_or_404(User, id=user_id)
+        u = get_object_or_404(User, id=user_id, is_staff=False)
         u.is_blocked = False
         u.is_active = True
+        u.blocked_at = None
+        u.blocked_reason = ''
         u.violation_count = 0
         u.save()
+        u.appeals.filter(status='pending').update(
+            status='approved',
+            admin_note='Account unblocked by admin.',
+            resolved_at=timezone.now(),
+        )
+        Notification.objects.create(
+            recipient=u,
+            message="Your account has been unblocked and restored by an admin.",
+            link="/",
+        )
         messages.success(request, f"Unblocked {u.full_name}.")
+    return redirect('admin_panel')
+
+
+@login_required
+@require_POST
+def delete_user(request, user_id):
+    if not request.user.is_staff:
+        return redirect('home')
+    u = get_object_or_404(User, id=user_id, is_staff=False)
+    if not u.is_blocked:
+        messages.error(request, f"You must block {u.full_name} first before deleting their account.")
+        return redirect('admin_panel')
+    name = u.full_name
+    _permanently_delete_user(u)
+    messages.warning(request, f"Permanently deleted blocked account '{name}' and all associated data.")
+    return redirect('admin_panel')
+
+
+@login_required
+@require_POST
+def resolve_appeal(request, appeal_id, decision):
+    if not request.user.is_staff:
+        return redirect('home')
+    appeal = get_object_or_404(UnblockAppeal, id=appeal_id)
+    admin_note = request.POST.get('admin_note', '').strip()[:255]
+    u = appeal.user
+
+    if decision == 'approve':
+        u.is_blocked = False
+        u.is_active = True
+        u.blocked_at = None
+        u.blocked_reason = ''
+        u.violation_count = 0
+        u.save()
+        appeal.status = 'approved'
+        appeal.admin_note = admin_note or 'Appeal approved and account restored.'
+        appeal.resolved_at = timezone.now()
+        appeal.save()
+        Notification.objects.create(
+            recipient=u,
+            message="Your unblock appeal was approved. Welcome back!",
+            link="/",
+        )
+        messages.success(request, f"Appeal approved — {u.full_name} is now unblocked.")
+    elif decision == 'reject':
+        appeal.status = 'rejected'
+        appeal.admin_note = admin_note or 'Appeal reviewed; account remains blocked.'
+        appeal.resolved_at = timezone.now()
+        appeal.save()
+        messages.warning(request, f"Appeal rejected — {u.full_name} remains blocked.")
     return redirect('admin_panel')
 
 

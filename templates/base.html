@@ -164,6 +164,36 @@
         </div>
     </div>
 
+    <!-- Report Review Modal (with required note) -->
+    <div class="modal fade" id="reportModal" tabindex="-1" aria-hidden="true" style="z-index: 1090;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content bg-editorial-card shadow-lg">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-flag text-danger me-2"></i>Report Review</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="reportForm" onsubmit="submitReviewReport(event)" data-no-loading>
+                    <div class="modal-body">
+                        <p class="small text-muted mb-2">Tell our moderators briefly what's wrong with this review so they can take the right action.</p>
+                        <div class="d-flex flex-wrap gap-1 mb-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" onclick="fillReportReason('Profanity or offensive language')">Profanity</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" onclick="fillReportReason('Harassment or personal attack')">Harassment</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" onclick="fillReportReason('Spam or self-promotion')">Spam</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" onclick="fillReportReason('Unmarked major spoilers')">Spoilers</button>
+                        </div>
+                        <textarea id="reportReason" class="form-control form-control-sm" rows="3" maxlength="255"
+                                  placeholder="Explain in a few words why you are reporting this review..." required></textarea>
+                        <div id="reportFeedback" class="small mt-2 d-none"></div>
+                    </div>
+                    <div class="modal-footer border-0 pt-0">
+                        <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" id="reportSubmitBtn" class="btn btn-sm btn-danger rounded-pill px-3">Submit Report</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <!-- Floating Chat Bubble Button -->
     <button id="rw-chat-bubble" type="button" onclick="toggleChatbot()"
             class="btn shadow-lg rounded-circle d-flex align-items-center justify-content-center text-white"
@@ -397,14 +427,69 @@
                 });
         }
 
+        let activeReportReviewId = null;
+
+        function fillReportReason(text) {
+            const el = document.getElementById('reportReason');
+            if (el) { el.value = text; el.focus(); }
+        }
+
         function reportReview(reviewId) {
-            fetch(`/review/report/${Number(reviewId)}/`, {
+            activeReportReviewId = Number(reviewId);
+            const reasonEl = document.getElementById('reportReason');
+            const fb = document.getElementById('reportFeedback');
+            const btn = document.getElementById('reportSubmitBtn');
+            if (reasonEl) reasonEl.value = '';
+            if (fb) { fb.className = 'small mt-2 d-none'; fb.textContent = ''; }
+            if (btn) btn.disabled = false;
+            const modalEl = document.getElementById('reportModal');
+            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            modalEl.addEventListener('shown.bs.modal', () => {
+                const drops = document.querySelectorAll('.modal-backdrop');
+                if (drops.length > 1) drops[drops.length - 1].style.zIndex = '1085';
+                reasonEl?.focus();
+            }, { once: true });
+            modal.show();
+        }
+
+        function submitReviewReport(e) {
+            e.preventDefault();
+            if (!activeReportReviewId) return;
+            const reasonEl = document.getElementById('reportReason');
+            const fb = document.getElementById('reportFeedback');
+            const btn = document.getElementById('reportSubmitBtn');
+            const reason = (reasonEl?.value || '').trim();
+            if (reason.length < 3) {
+                fb.className = 'small mt-2 text-danger';
+                fb.textContent = 'Please add at least a few words explaining the issue.';
+                return;
+            }
+            btn.disabled = true;
+            fetch(`/review/report/${activeReportReviewId}/`, {
                 method: 'POST',
-                headers: { 'X-CSRFToken': getCsrf() }
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCsrf()
+                },
+                body: JSON.stringify({ reason })
             })
-            .then(r => r.json())
-            .then(data => alert(data.message || data.error))
-            .catch(() => alert('Could not submit report.'));
+            .then(r => r.json().then(d => ({ ok: r.ok, d })))
+            .then(({ ok, d }) => {
+                fb.className = ok ? 'small mt-2 text-success fw-semibold' : 'small mt-2 text-danger';
+                fb.textContent = d.message || d.error || (ok ? 'Report submitted.' : 'Could not submit report.');
+                if (ok) {
+                    setTimeout(() => {
+                        bootstrap.Modal.getInstance(document.getElementById('reportModal'))?.hide();
+                    }, 900);
+                } else {
+                    btn.disabled = false;
+                }
+            })
+            .catch(() => {
+                fb.className = 'small mt-2 text-danger';
+                fb.textContent = 'Could not submit report. Please try again.';
+                btn.disabled = false;
+            });
         }
 
         function toggleChatbot() {

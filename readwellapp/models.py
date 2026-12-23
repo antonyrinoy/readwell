@@ -22,6 +22,8 @@ class User(AbstractUser):
     # Approval & Auto-Moderation
     is_approved = models.BooleanField(default=False)
     is_blocked = models.BooleanField(default=False)
+    blocked_at = models.DateTimeField(null=True, blank=True)
+    blocked_reason = models.CharField(max_length=255, blank=True, default='')
     violation_count = models.PositiveIntegerField(default=0)
 
     # Reading Goal
@@ -242,6 +244,27 @@ class HiddenRecommendation(models.Model):
 
 # ===================== Follow (added) =====================
 from django.conf import settings as _soc_settings
+
+
+class UnblockAppeal(models.Model):
+    """Appeal / ticket submitted by a blocked user requesting admin review."""
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+    ]
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='appeals')
+    message = models.TextField(max_length=1000)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
+    admin_note = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Appeal by {self.user.email} ({self.status})"
 
 
 class Follow(models.Model):

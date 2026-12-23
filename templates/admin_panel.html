@@ -2,10 +2,10 @@
 {% block title %}Admin Moderation Studio — ReadWell{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <div>
         <h2 class="fw-bold mb-0">Admin Moderation & Analytics</h2>
-        <p class="text-muted small mb-0">Approve new readers, handle reported reviews, and publish full-length ebooks.</p>
+        <p class="text-muted small mb-0">Approve readers, review reported posts with notes, resolve appeals, and manage accounts.</p>
     </div>
     <a href="/admin/" class="btn btn-sm btn-outline-secondary rounded-pill">Django Raw Admin</a>
 </div>
@@ -30,7 +30,7 @@
     <!-- Pending User Approvals -->
     <div class="col-lg-6">
         <div class="bg-editorial-card p-4 shadow-sm h-100">
-            <h5 class="fw-bold mb-3">Pending Approvals ({{ pending_users.count }})</h5>
+            <h5 class="fw-bold mb-3">Pending Approvals ({{ pending_users|length }})</h5>
             {% for u in pending_users %}
             <div class="d-flex justify-content-between align-items-center p-2 border-bottom">
                 <div>
@@ -89,28 +89,108 @@
         </div>
     </div>
 
+    <!-- Blocked User Appeals / Tickets -->
+    <div class="col-12">
+        <div class="bg-editorial-card p-4 shadow-sm">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h5 class="fw-bold mb-0">
+                    <i class="bi bi-ticket-perforated text-terracotta me-2"></i>Blocked User Appeals
+                    {% if pending_appeals_count %}
+                    <span class="badge bg-warning text-dark ms-1">{{ pending_appeals_count }} Pending</span>
+                    {% endif %}
+                </h5>
+                <span class="small text-muted">Auto-deletion is paused while a user's appeal is pending.</span>
+            </div>
+            {% for ap in appeals %}
+            <div class="p-3 mb-2 rounded-3 border">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                    <div>
+                        <strong>{{ ap.user.full_name }}</strong>
+                        <span class="text-muted small">({{ ap.user.email }})</span>
+                        {% if ap.status == 'pending' %}
+                        <span class="badge bg-warning text-dark ms-1">Pending</span>
+                        {% elif ap.status == 'approved' %}
+                        <span class="badge bg-success ms-1">Approved</span>
+                        {% else %}
+                        <span class="badge bg-secondary ms-1">Rejected</span>
+                        {% endif %}
+                        <div class="text-muted" style="font-size: 0.75rem;">
+                            Submitted {{ ap.created_at|date:"M d, Y H:i" }} &bull; Strikes: {{ ap.user.violation_count }}/3
+                            {% if ap.user.blocked_reason %}&bull; Block reason: {{ ap.user.blocked_reason }}{% endif %}
+                        </div>
+                    </div>
+                </div>
+                <p class="small p-2 rounded-2 border mb-2" style="background-color: var(--rw-surface-alt);">
+                    <i class="bi bi-chat-quote me-1 text-terracotta"></i>{{ ap.message }}
+                </p>
+                {% if ap.status == 'pending' %}
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <input type="text" id="appeal-note-{{ ap.id }}" class="form-control form-control-sm" style="max-width: 280px;" placeholder="Optional note to user...">
+                    <form action="{% url 'resolve_appeal' ap.id 'approve' %}" method="POST" onsubmit="this.admin_note.value=document.getElementById('appeal-note-{{ ap.id }}').value">
+                        {% csrf_token %}
+                        <input type="hidden" name="admin_note" value="">
+                        <button class="btn btn-sm btn-success">Approve &amp; Unblock</button>
+                    </form>
+                    <form action="{% url 'resolve_appeal' ap.id 'reject' %}" method="POST" onsubmit="this.admin_note.value=document.getElementById('appeal-note-{{ ap.id }}').value">
+                        {% csrf_token %}
+                        <input type="hidden" name="admin_note" value="">
+                        <button class="btn btn-sm btn-outline-secondary">Keep Blocked</button>
+                    </form>
+                    {% if ap.user.is_blocked %}
+                    <button type="button" class="btn btn-sm btn-outline-danger ms-auto"
+                            onclick="openAdminDeleteModal({{ ap.user.id }}, '{{ ap.user.full_name|escapejs }}', '{{ ap.user.email|escapejs }}')">
+                        <i class="bi bi-trash me-1"></i>Delete Account
+                    </button>
+                    {% endif %}
+                </div>
+                {% elif ap.admin_note %}
+                <div class="small text-muted"><strong>Admin note:</strong> {{ ap.admin_note }}</div>
+                {% endif %}
+            </div>
+            {% empty %}
+            <p class="text-muted small mb-0">No unblock appeals submitted yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+
     <!-- Reported Reviews Queue -->
     <div class="col-12">
         <div class="bg-editorial-card p-4 shadow-sm">
-            <h5 class="fw-bold mb-3">Reported & Auto-Hidden Reviews ({{ reported_reviews.count }})</h5>
+            <h5 class="fw-bold mb-3">Reported &amp; Auto-Hidden Reviews ({{ reported_reviews|length }})</h5>
             {% for rev in reported_reviews %}
-            <div class="p-3 mb-2 rounded-3 border d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <div>
-                    <span class="badge bg-danger me-1">{{ rev.report_count }} Reports</span>
-                    {% if rev.is_hidden %}<span class="badge bg-secondary me-1">Auto-Hidden</span>{% endif %}
-                    <strong>{{ rev.user.full_name }}</strong> on <em>{{ rev.book.title }}</em>
-                    <p class="small mb-0 mt-1">{{ rev.content }}</p>
+            <div class="p-3 mb-3 rounded-3 border">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                    <div>
+                        <span class="badge bg-danger me-1">{{ rev.report_count }} Report{{ rev.report_count|pluralize }}</span>
+                        {% if rev.is_hidden %}<span class="badge bg-secondary me-1">Hidden (Pending Review)</span>{% endif %}
+                        <strong>{{ rev.user.full_name }}</strong>
+                        <span class="small text-muted">({{ rev.user.violation_count }}/3 strikes)</span>
+                        on <em>{{ rev.book.title }}</em>
+                        <p class="small mb-0 mt-1 p-2 rounded-2 border" style="background-color: var(--rw-surface-alt);">{{ rev.content }}</p>
+                    </div>
+                    <div class="d-flex gap-2 flex-shrink-0">
+                        <form action="{% url 'keep_review' rev.id %}" method="POST">
+                            {% csrf_token %}
+                            <button class="btn btn-sm btn-outline-success">Keep &amp; Clear Reports</button>
+                        </form>
+                        <form action="{% url 'delete_review' rev.id %}" method="POST" onsubmit="return confirm('Delete this review and give the author a strike?');">
+                            {% csrf_token %}
+                            <button class="btn btn-sm btn-danger">Delete &amp; Strike User</button>
+                        </form>
+                    </div>
                 </div>
-                <div class="d-flex gap-2">
-                    <form action="{% url 'keep_review' rev.id %}" method="POST">
-                        {% csrf_token %}
-                        <button class="btn btn-sm btn-outline-success">Keep & Clear Reports</button>
-                    </form>
-                    <form action="{% url 'delete_review' rev.id %}" method="POST">
-                        {% csrf_token %}
-                        <button class="btn btn-sm btn-danger">Delete & Strike User</button>
-                    </form>
+                {% if rev.reports.all %}
+                <div class="mt-2 ps-2 border-start border-danger border-opacity-50">
+                    <div class="small fw-semibold text-muted mb-1">Reporter notes:</div>
+                    {% for rep in rev.reports.all %}
+                    <div class="small mb-1">
+                        <strong>{{ rep.reported_by.full_name }}</strong>
+                        <span class="text-muted">({{ rep.created_at|date:"M d, Y H:i" }}):</span>
+                        {{ rep.reason }}
+                    </div>
+                    {% endfor %}
                 </div>
+                {% endif %}
             </div>
             {% empty %}
             <p class="text-muted small mb-0">No reported reviews in the queue.</p>
@@ -118,50 +198,211 @@
         </div>
     </div>
 
-    <!-- Registered Readers Management -->
+    <!-- Registered Readers Management (Sorted Tabs) -->
     <div class="col-12">
         <div class="bg-editorial-card p-4 shadow-sm">
-            <h5 class="fw-bold mb-3">Registered Readers ({{ all_users.count }})</h5>
-            <div class="table-responsive">
-                <table class="table table-sm align-middle mb-0">
-                    <thead>
-                        <tr>
-                            <th>Name</th>
-                            <th>Email</th>
-                            <th>Status</th>
-                            <th>Violations</th>
-                            <th class="text-end">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for u in all_users %}
-                        <tr>
-                            <td>{{ u.full_name }}</td>
-                            <td class="small text-muted">{{ u.email }}</td>
-                            <td>
-                                {% if u.is_blocked %}<span class="badge bg-danger">Blocked</span>
-                                {% elif u.is_approved %}<span class="badge bg-success">Approved</span>
-                                {% else %}<span class="badge bg-warning text-dark">Pending</span>{% endif %}
-                            </td>
-                            <td>{{ u.violation_count }} / 3</td>
-                            <td class="text-end">
-                                {% if u.is_blocked %}
-                                <form action="{% url 'unblock_user' u.id %}" method="POST" class="d-inline">
-                                    {% csrf_token %}
-                                    <button class="btn btn-sm btn-outline-success">Unblock</button>
-                                </form>
-                                {% else %}
-                                <form action="{% url 'block_user' u.id %}" method="POST" class="d-inline">
-                                    {% csrf_token %}
-                                    <button class="btn btn-sm btn-outline-danger">Block</button>
-                                </form>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h5 class="fw-bold mb-0">Reader Management</h5>
+                <span class="small text-muted">Blocked accounts auto-delete after <strong>{{ auto_delete_days }} days</strong> (unless appealed). Users must be blocked before deleting.</span>
             </div>
+
+            <ul class="nav nav-pills gap-2 mb-3" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active rounded-pill py-1 px-3 small" data-bs-toggle="pill" data-bs-target="#tab-active" type="button">
+                        Active <span class="badge bg-success ms-1">{{ active_users|length }}</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link rounded-pill py-1 px-3 small" data-bs-toggle="pill" data-bs-target="#tab-blocked" type="button">
+                        Blocked <span class="badge bg-danger ms-1">{{ blocked_users|length }}</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link rounded-pill py-1 px-3 small" data-bs-toggle="pill" data-bs-target="#tab-pending" type="button">
+                        Pending <span class="badge bg-warning text-dark ms-1">{{ pending_users|length }}</span>
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- Active Users -->
+                <div class="tab-pane fade show active" id="tab-active">
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Email</th>
+                                    <th>Joined</th>
+                                    <th>Strikes</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for u in active_users %}
+                                <tr>
+                                    <td>{{ u.full_name }}</td>
+                                    <td class="small text-muted">{{ u.email }}</td>
+                                    <td class="small text-muted">{{ u.date_joined|date:"M d, Y" }}</td>
+                                    <td>{{ u.violation_count }} / 3</td>
+                                    <td class="text-end">
+                                        <button type="button" class="btn btn-sm btn-outline-danger"
+                                                onclick="openBlockModal({{ u.id }}, '{{ u.full_name|escapejs }}')">
+                                            Block
+                                        </button>
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr><td colspan="5" class="text-center text-muted small py-3">No active users.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Blocked Users -->
+                <div class="tab-pane fade" id="tab-blocked">
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Email</th>
+                                    <th>Reason &amp; Strikes</th>
+                                    <th>Auto-Delete</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for u in blocked_users %}
+                                <tr>
+                                    <td>
+                                        {{ u.full_name }}
+                                        {% if u.has_pending_appeal %}
+                                        <span class="badge bg-warning text-dark ms-1" style="font-size: 0.65rem;">Appeal Pending</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="small text-muted">{{ u.email }}</td>
+                                    <td class="small">
+                                        <div>{{ u.blocked_reason|default:"Blocked by moderator." }}</div>
+                                        <span class="text-muted">{{ u.violation_count }} / 3 strikes</span>
+                                    </td>
+                                    <td class="small">
+                                        {% if u.has_pending_appeal %}
+                                        <span class="text-warning-emphasis fw-semibold">Paused</span>
+                                        {% else %}
+                                        <div>{{ u.delete_on|date:"M d, Y" }}</div>
+                                        <span class="text-muted">{{ u.days_left }} day{{ u.days_left|pluralize }} left</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-end text-nowrap">
+                                        <form action="{% url 'unblock_user' u.id %}" method="POST" class="d-inline">
+                                            {% csrf_token %}
+                                            <button class="btn btn-sm btn-outline-success">Unblock</button>
+                                        </form>
+                                        <button type="button" class="btn btn-sm btn-danger ms-1"
+                                                onclick="openAdminDeleteModal({{ u.id }}, '{{ u.full_name|escapejs }}', '{{ u.email|escapejs }}')">
+                                            Delete
+                                        </button>
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr><td colspan="5" class="text-center text-muted small py-3">No blocked users.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Pending Users -->
+                <div class="tab-pane fade" id="tab-pending">
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Email</th>
+                                    <th>Requested</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for u in pending_users %}
+                                <tr>
+                                    <td>{{ u.full_name }}</td>
+                                    <td class="small text-muted">{{ u.email }}</td>
+                                    <td class="small text-muted">{{ u.date_joined|date:"M d, Y" }}</td>
+                                    <td class="text-end text-nowrap">
+                                        <form action="{% url 'approve_user' u.id %}" method="POST" class="d-inline">
+                                            {% csrf_token %}
+                                            <button class="btn btn-sm btn-success">Approve</button>
+                                        </form>
+                                        <form action="{% url 'deny_user' u.id %}" method="POST" class="d-inline ms-1">
+                                            {% csrf_token %}
+                                            <button class="btn btn-sm btn-outline-danger">Deny</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr><td colspan="4" class="text-center text-muted small py-3">No pending accounts.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Block User Modal (optional reason) -->
+<div class="modal fade" id="blockUserModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-editorial-card shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold">Block User</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="blockUserForm" method="POST">
+                {% csrf_token %}
+                <div class="modal-body small">
+                    <p class="mb-2">Block <strong id="blockUserName"></strong>? They will be able to submit an appeal ticket when trying to sign in. Without an appeal, their account auto-deletes after <strong>{{ auto_delete_days }} days</strong>.</p>
+                    <label class="form-label fw-semibold mb-1">Reason (shown to the user)</label>
+                    <input type="text" name="reason" class="form-control form-control-sm" maxlength="255" placeholder="e.g. Repeated policy violations">
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-danger rounded-pill px-3">Block User</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Admin Delete Blocked User Modal -->
+<div class="modal fade" id="adminDeleteUserModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-editorial-card shadow-lg border-danger">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold text-danger"><i class="bi bi-exclamation-octagon me-2"></i>Permanently Delete User?</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="adminDeleteUserForm" method="POST">
+                {% csrf_token %}
+                <div class="modal-body small">
+                    <div class="alert alert-danger py-2 mb-2">
+                        <strong>This cannot be undone.</strong>
+                    </div>
+                    <p class="mb-0">
+                        You are about to permanently delete <strong id="deleteUserName"></strong>
+                        (<span id="deleteUserEmail"></span>) and all of their data (reviews, shelves, comments, appeals, and bookmarks).
+                    </p>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-danger rounded-pill px-3">Permanently Delete</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
@@ -177,6 +418,19 @@
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script>
+    function openBlockModal(userId, name) {
+        document.getElementById('blockUserName').textContent = name;
+        document.getElementById('blockUserForm').action = `/admin-panel/block/${userId}/`;
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('blockUserModal')).show();
+    }
+
+    function openAdminDeleteModal(userId, name, email) {
+        document.getElementById('deleteUserName').textContent = name;
+        document.getElementById('deleteUserEmail').textContent = email;
+        document.getElementById('adminDeleteUserForm').action = `/admin-panel/delete/${userId}/`;
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('adminDeleteUserModal')).show();
+    }
+
     const d = document.getElementById('admin-chart-data').dataset;
 
     new Chart(document.getElementById('regChart'), {

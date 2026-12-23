@@ -36,5 +36,6 @@ from .models import BookView, HiddenRecommendation
 admin.site.register(BookView)
 admin.site.register(HiddenRecommendation)
 
-from .models import Follow
+from .models import Follow, UnblockAppeal
 admin.site.register(Follow)
+admin.site.register(UnblockAppeal)

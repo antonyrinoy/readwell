@@ -167,6 +167,9 @@ GROQ_API_KEY2 = os.getenv("GROQ_API_KEY2", "")
 GROQ_API_URL2 = os.getenv("GROQ_API_URL2", "https://api.groq.com/openai/v1/chat/completions")
 GROQ_MODEL2 = os.getenv("GROQ_MODEL2", "openai/gpt-oss-20b")
 
+# Days a blocked account stays before automatic permanent deletion (paused while an appeal is pending)
+BLOCKED_AUTO_DELETE_DAYS = int(os.getenv("BLOCKED_AUTO_DELETE_DAYS", "30"))
+
 # Surface 500 tracebacks in Render logs when DEBUG=False
 LOGGING = {
     'version': 1,

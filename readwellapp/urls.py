@@ -7,6 +7,7 @@ urlpatterns = [
     path('premium/order/', views.create_order, name='create_order'),
     # Auth
     path('login/', views.login_view, name='login'),
+    path('login/appeal/', views.submit_appeal, name='submit_appeal'),
     path('register/', views.register_request, name='register'),
     path('logout/', LogoutView.as_view(), name='logout'),
 
@@ -37,6 +38,7 @@ urlpatterns = [
 
     # Personal Profile, Stats & Notifications
     path('profile/', views.user_profile, name='profile'),
+    path('profile/delete-account/', views.delete_own_account, name='delete_own_account'),
     path('notifications/read/', views.mark_notifications_read, name='mark_notifications_read'),
 
     # AI Concierge
@@ -56,6 +58,8 @@ urlpatterns = [
     path('admin-panel/deny/<int:user_id>/', views.deny_user, name='deny_user'),
     path('admin-panel/block/<int:user_id>/', views.block_user, name='block_user'),
     path('admin-panel/unblock/<int:user_id>/', views.unblock_user, name='unblock_user'),
+    path('admin-panel/delete/<int:user_id>/', views.delete_user, name='delete_user'),
+    path('admin-panel/appeal/<int:appeal_id>/<str:decision>/', views.resolve_appeal, name='resolve_appeal'),
     path('admin-panel/keep-review/<int:review_id>/', views.keep_review, name='keep_review'),
     path('admin-panel/upload-ebook/', views.upload_ebook, name='upload_ebook'),
     path('chatbot/', views.chatbot, name='chatbot'),

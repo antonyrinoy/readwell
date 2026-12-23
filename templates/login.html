@@ -3,6 +3,68 @@
 
 {% block content %}
 <div class="row justify-content-center align-items-center py-5">
+    {% if blocked_info %}
+    <div class="col-md-7 col-lg-5">
+        <div class="bg-editorial-card p-4 p-md-5 shadow-sm border-danger border-opacity-25">
+            <div class="text-center mb-3">
+                <i class="bi bi-shield-exclamation fs-1 text-danger"></i>
+                <h3 class="fw-bold mt-2 mb-1">Account Blocked</h3>
+                <p class="text-muted small mb-0">{{ blocked_info.email }}</p>
+            </div>
+
+            <div class="p-3 rounded-3 border bg-danger-subtle text-danger-emphasis small mb-3">
+                <div class="fw-semibold mb-1"><i class="bi bi-info-circle me-1"></i>Reason</div>
+                <div>{{ blocked_info.reason }}</div>
+                <div class="mt-2 opacity-75">Strikes: {{ blocked_info.violation_count }} / 3 &bull; Blocked {{ blocked_info.blocked_at|date:"M d, Y" }}</div>
+            </div>
+
+            {% if blocked_info.has_pending_appeal %}
+            <div class="p-3 rounded-3 border mb-3 small" style="background-color: var(--rw-surface-alt);">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <strong><i class="bi bi-ticket-perforated me-1 text-terracotta"></i>Appeal Ticket Submitted</strong>
+                    <span class="badge bg-warning text-dark">Pending Review</span>
+                </div>
+                <p class="mb-1 text-muted">{{ blocked_info.latest_appeal.message }}</p>
+                <div class="text-muted" style="font-size: 0.75rem;">
+                    Submitted {{ blocked_info.latest_appeal.created_at|timesince }} ago. Automatic deletion is paused while admins review your ticket.
+                </div>
+            </div>
+            {% else %}
+            <div class="p-3 rounded-3 border mb-3 small" style="background-color: var(--rw-surface-alt);">
+                <i class="bi bi-clock-history me-1 text-warning"></i>
+                Unless unblocked or appealed, this account will be automatically and permanently deleted on
+                <strong>{{ blocked_info.delete_on|date:"M d, Y" }}</strong>
+                ({{ blocked_info.days_left }} day{{ blocked_info.days_left|pluralize }} remaining).
+            </div>
+
+            {% if blocked_info.latest_appeal and blocked_info.latest_appeal.status == 'rejected' %}
+            <div class="alert alert-secondary small py-2 mb-3">
+                <strong>Previous appeal declined:</strong>
+                {{ blocked_info.latest_appeal.admin_note|default:"Account remains blocked." }}
+            </div>
+            {% endif %}
+
+            <form method="POST" action="{% url 'submit_appeal' %}">
+                {% csrf_token %}
+                <input type="hidden" name="email" value="{{ prefill_email }}">
+                <input type="hidden" name="password" value="{{ prefill_password }}">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Think this was a mistake? Raise an appeal ticket</label>
+                    <textarea name="message" class="form-control form-control-sm" rows="3" maxlength="1000"
+                              placeholder="Explain clearly why your account should be reviewed and unblocked..." required></textarea>
+                </div>
+                <button type="submit" class="btn btn-terracotta w-100 rounded-pill fw-semibold">
+                    <i class="bi bi-send me-1"></i>Submit Appeal Ticket
+                </button>
+            </form>
+            {% endif %}
+
+            <div class="text-center mt-4 small">
+                <a href="{% url 'login' %}" class="text-muted text-decoration-none"><i class="bi bi-arrow-left me-1"></i>Back to Sign In</a>
+            </div>
+        </div>
+    </div>
+    {% else %}
     <div class="col-md-5 col-lg-4">
         <div class="bg-editorial-card p-4 p-md-5 shadow-sm">
             <div class="text-center mb-4">
@@ -29,5 +91,6 @@
             </div>
         </div>
     </div>
+    {% endif %}
 </div>
 {% endblock %}
