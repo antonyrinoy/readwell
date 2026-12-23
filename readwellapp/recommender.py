@@ -126,8 +126,8 @@ def collect_signals(user):
         sig.strength[key] = sig.strength.get(key, 0.0) + delta
         sig.book_for_key.setdefault(key, book)
         if kind:
-            order = ['viewed', 'wishlist', 'reading', 'read', 'loved']
-            if key not in sig.kind or order.index(kind) > order.index(sig.kind[key]):
+            order = {'viewed': 0, 'wishlist': 1, 'reading': 2, 'read': 3, 'loved': 4, 'disliked': 5}
+            if key not in sig.kind or order.get(kind, -1) > order.get(sig.kind[key], -1):
                 sig.kind[key] = kind
         if exclude:
             sig.exclude_keys.add(key)
