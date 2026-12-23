@@ -63,6 +63,41 @@
 {% block extra_scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
+/* Inside the ReadWell Android app the WebView has no speechSynthesis. The app provides Android's own voice through
+   RWTTS, and this makes it look like the normal browser feature, so the rest of the page needs no changes. */
+(function () {
+  if (window.speechSynthesis || !window.RWTTS) return;
+  var nextId = 1, current = null, voices = [];
+  function send(o) { try { RWTTS.postMessage(JSON.stringify(o)); } catch (e) {} }
+  function Utter(text) { this.text = text; this.lang = ''; this.rate = 1; this.voice = null; this.onend = null; this.onerror = null; this.onboundary = null; }
+  var synth = {
+    onvoiceschanged: null,
+    getVoices: function () { return voices; },
+    speak: function (u) {
+      u.__id = nextId++; current = u;
+      send({ cmd: 'speak', id: u.__id, text: u.text, rate: u.rate || 1, lang: u.lang || '',
+             voice: u.voice ? u.voice.name : '', locale: u.voice ? (u.voice.locale || u.voice.lang) : '' });
+    },
+    cancel: function () { current = null; send({ cmd: 'stop' }); },
+    pause: function () { this.cancel(); },
+    resume: function () {}
+  };
+  window.SpeechSynthesisUtterance = Utter;
+  Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+  window.__rwTtsVoices = function (list) {
+    voices = list.map(function (v) { return { name: v.name, locale: v.locale, lang: String(v.locale).replace('_', '-'), voiceURI: v.name, default: false }; });
+    if (typeof synth.onvoiceschanged === 'function') synth.onvoiceschanged();
+  };
+  window.__rwTtsEvent = function (type, id) {
+    var u = current;
+    if (!u || u.__id !== id) return;
+    current = null;
+    if (type === 'end') { if (u.onend) u.onend({}); } else if (u.onerror) { u.onerror({ error: 'synthesis-failed' }); }
+  };
+  send({ cmd: 'voices' });
+})();
+</script>
+<script>
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
 const meta = document.getElementById('listen-meta').dataset;

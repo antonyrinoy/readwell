@@ -15,6 +15,8 @@
     <script src="{% static 'js/animations.js' %}" defer></script>
     <script src="{% static 'js/motion-plus.js' %}" defer></script>
     {% block extra_head %}{% endblock %}
+    <link rel="stylesheet" href="{% static 'css/mobile.css' %}">
+    <script src="{% static 'js/mobile.js' %}" defer></script>
 </head>
 <body>
     <div id="global-csrf" class="d-none">{% csrf_token %}</div>
@@ -405,7 +407,7 @@
             }
             if (isOpen) {
                 loadChatHistory();
-                document.getElementById('rw-chat-input').focus();
+                if (!window.matchMedia('(pointer: coarse)').matches) { document.getElementById('rw-chat-input').focus(); }
             }
         }
 

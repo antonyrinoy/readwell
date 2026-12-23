@@ -1,0 +1,71 @@
+/* =========================================================
+   ReadWell phone styling. Loaded last, so it can override.
+   Everything is inside media queries: the desktop look is untouched.
+   ========================================================= */
+
+/* ---------- Phones and small tablets ---------- */
+@media (max-width: 991.98px), (hover: none) {
+  .rw-aurora { display: none !important; }          /* big blurred animated background: the main cause of lag on phones */
+  body { overflow-x: clip; }
+  * { -webkit-tap-highlight-color: transparent; }
+  .btn:not(.btn-sm):not(.btn-close) { min-height: 44px; }
+  .btn-sm { min-height: 38px; }
+  input.form-control, select.form-select, textarea.form-control { font-size: 16px; }
+  .rw-reveal { transition-duration: .35s !important; }
+}
+
+/* ---------- Menu + dropdowns (the navbar collapses below 1200px) ---------- */
+@media (max-width: 1199.98px) {
+  .editorial-navbar .navbar-collapse { max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; padding-bottom: .5rem; }
+  .editorial-navbar .nav-link { padding: .65rem .9rem; }
+
+  /* Notifications and the account menu open as bottom sheets, so they can never run off the screen. */
+  .editorial-navbar .dropdown-menu {
+    position: fixed !important; inset: auto 0 0 0 !important;
+    width: auto !important; min-width: 0 !important; max-width: none !important; margin: 0 !important;
+    max-height: 70dvh !important; overflow-y: auto !important; overscroll-behavior: contain;
+    border-radius: 18px 18px 0 0 !important; z-index: 2050 !important;
+    padding-bottom: calc(.6rem + env(safe-area-inset-bottom)) !important;
+    box-shadow: 0 -10px 40px rgba(0, 0, 0, .28) !important;
+  }
+  .editorial-navbar .dropdown-menu.show { animation: rw-sheet-up .28s cubic-bezier(.2, .8, .2, 1) both; }
+  .editorial-navbar .dropdown-menu .dropdown-item { padding: .7rem 1rem; white-space: normal; }
+  .rw-sheet-backdrop { position: fixed; inset: 0; z-index: 2040; background: rgba(0, 0, 0, .38); opacity: 0; transition: opacity .25s; }
+  .rw-sheet-backdrop.on { opacity: 1; }
+}
+@keyframes rw-sheet-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ---------- Book popup: one scroll area, so reviews can be scrolled past ---------- */
+@media (max-width: 767.98px) {
+  #bookModal { overflow-y: auto; }
+  #bookModal .modal-dialog { margin: .4rem; }
+  #bookModal .modal-dialog-scrollable { height: auto; }
+  #bookModal .modal-dialog-scrollable .modal-content { max-height: none; overflow: visible; }
+  #bookModal .modal-dialog-scrollable .modal-body { overflow: visible; }
+  #bookModal .modal-body { padding: 1rem !important; }
+  #bookModal [style*="max-height: 430px"], #bookModal [style*="max-height: 150px"] { max-height: none !important; overflow: visible !important; }
+}
+
+/* ---------- Chat window ---------- */
+@media (max-width: 575.98px) {
+  #rw-chatbot-widget {
+    left: 8px !important; right: 8px !important; bottom: 8px !important;
+    width: auto !important; max-width: none !important;
+    height: min(72dvh, 560px) !important; max-height: calc(100dvh - 16px) !important;
+  }
+  #rw-chatbot-widget:not(.d-none) { animation-duration: .22s !important; }
+  body:has(#rw-chatbot-widget:not(.d-none)) #rw-chat-bubble { display: none !important; }   /* the window has its own close button */
+  #rw-chat-input { font-size: 16px; }
+}
+
+/* ---------- Back to top: smaller, and out of the way ---------- */
+@media (max-width: 991.98px) {
+  #rw-top { width: 40px; height: 40px; left: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); }
+  #rw-top.is-on { opacity: .9; }
+  body.modal-open #rw-top, body:has(#rw-chatbot-widget:not(.d-none)) #rw-top { display: none !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editorial-navbar .dropdown-menu.show { animation: none !important; }
+  .rw-sheet-backdrop { transition: none; }
+}
