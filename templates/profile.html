@@ -81,6 +81,60 @@
             </form>
         </div>
 
+        <!-- Appearance / Reading Themes -->
+        <div class="bg-editorial-card p-4 shadow-sm mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-bold mb-0"><i class="bi bi-palette text-terracotta me-2"></i>Appearance</h6>
+                {% if can_use_premium_themes %}
+                <span class="badge rounded-pill bg-warning text-dark" style="font-size: 0.65rem;">
+                    <i class="bi bi-gem me-1"></i>All 7 Unlocked
+                </span>
+                {% endif %}
+            </div>
+            <div class="d-grid gap-2">
+                {% if can_use_premium_themes %}
+                    {% for t in rw_themes %}
+                    <button type="button"
+                            class="rw-theme-option border {% if active_theme == t.key %}is-active{% endif %}"
+                            data-theme-option="{{ t.key }}"
+                            onclick="setTheme('{{ t.key }}', this)">
+                        <span class="rw-theme-swatches">
+                            {% for sw in t.swatches %}
+                            <span class="rw-theme-swatch" style="background-color: {{ sw }};"></span>
+                            {% endfor %}
+                        </span>
+                        <span class="flex-grow-1" style="min-width: 0;">
+                            <span class="d-block small fw-semibold lh-sm">{{ t.name }}</span>
+                            <span class="d-block text-muted text-truncate" style="font-size: 0.72rem;">{{ t.tagline }}</span>
+                        </span>
+                        <i class="bi bi-check-lg text-terracotta rw-theme-check {% if active_theme != t.key %}d-none{% endif %}"></i>
+                    </button>
+                    {% endfor %}
+                {% else %}
+                    {% for t in rw_standard_themes %}
+                    <button type="button"
+                            class="rw-theme-option border {% if active_theme == t.key %}is-active{% endif %}"
+                            data-theme-option="{{ t.key }}"
+                            onclick="setTheme('{{ t.key }}', this)">
+                        <span class="rw-theme-swatches">
+                            {% for sw in t.swatches %}
+                            <span class="rw-theme-swatch" style="background-color: {{ sw }};"></span>
+                            {% endfor %}
+                        </span>
+                        <span class="flex-grow-1" style="min-width: 0;">
+                            <span class="d-block small fw-semibold lh-sm">{{ t.name }}</span>
+                            <span class="d-block text-muted text-truncate" style="font-size: 0.72rem;">{{ t.tagline }}</span>
+                        </span>
+                        <i class="bi bi-check-lg text-terracotta rw-theme-check {% if active_theme != t.key %}d-none{% endif %}"></i>
+                    </button>
+                    {% endfor %}
+                    <a href="{% url 'premium_plans' %}" class="btn btn-outline-warning btn-sm rounded-pill mt-1">
+                        <i class="bi bi-gem me-1"></i>Unlock 5 Premium Themes
+                    </a>
+                {% endif %}
+            </div>
+        </div>
+
         {% if not user.is_staff %}
         <!-- Danger Zone: Self Delete Account -->
         <div class="bg-editorial-card p-4 shadow-sm border-danger border-opacity-50">

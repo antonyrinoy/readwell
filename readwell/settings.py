@@ -69,6 +69,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'readwellapp.context.unread_notifications',
+                'readwellapp.context.theme_context',
             ],
         },
     },

@@ -239,26 +239,49 @@
         setTimeout(function () { s.remove(); }, 700);
     }, { passive: true });
 
-    /* ---------- Theme switch: circular reveal from the toggle button ---------- */
+    /* ---------- Theme switch: circular reveal helper ---------- */
+    function runThemeReveal(triggerEl, updateFn) {
+        var btn = triggerEl || document.getElementById('theme-toggle');
+        var icon = btn && btn.querySelector ? btn.querySelector('i') : null;
+        if (icon && icon.animate) {
+            icon.animate(
+                [{ transform: 'rotate(0) scale(1)' }, { transform: 'rotate(360deg) scale(1.3)' }, { transform: 'rotate(360deg) scale(1)' }],
+                { duration: 650, easing: 'ease-in-out' }
+            );
+        }
+        if (!document.startViewTransition) {
+            updateFn();
+            return;
+        }
+        var rect = btn && btn.getBoundingClientRect
+            ? btn.getBoundingClientRect()
+            : { left: window.innerWidth - 40, top: 30, width: 0, height: 0 };
+        var x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+        var radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+        var vt = document.startViewTransition(function () { updateFn(); });
+        vt.ready.then(function () {
+            html.animate(
+                { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'] },
+                { duration: 750, easing: 'cubic-bezier(.4, 0, .2, 1)', pseudoElement: '::view-transition-new(root)' }
+            );
+        }).catch(function () {});
+    }
+
     var origToggle = window.toggleTheme;
-    if (typeof origToggle === 'function' && document.startViewTransition) {
+    if (typeof origToggle === 'function') {
         window.toggleTheme = function () {
-            var btn = document.getElementById('theme-toggle');
-            var icon = btn && btn.querySelector('i');
-            if (icon && icon.animate) {
-                icon.animate([{ transform: 'rotate(0) scale(1)' }, { transform: 'rotate(360deg) scale(1.3)' }, { transform: 'rotate(360deg) scale(1)' }],
-                             { duration: 650, easing: 'ease-in-out' });
-            }
-            var rect = btn ? btn.getBoundingClientRect() : { left: window.innerWidth - 40, top: 30, width: 0, height: 0 };
-            var x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-            var radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
-            var vt = document.startViewTransition(function () { origToggle(); });
-            vt.ready.then(function () {
-                html.animate(
-                    { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'] },
-                    { duration: 750, easing: 'cubic-bezier(.4, 0, .2, 1)', pseudoElement: '::view-transition-new(root)' }
-                );
-            }).catch(function () {});
+            runThemeReveal(document.getElementById('theme-toggle'), function () { origToggle(); });
+        };
+    }
+
+    var origSetTheme = window.setTheme;
+    if (typeof origSetTheme === 'function') {
+        window.setTheme = function (themeKey, triggerEl) {
+            return new Promise(function (resolve) {
+                runThemeReveal(triggerEl || document.getElementById('theme-toggle'), function () {
+                    resolve(origSetTheme(themeKey, triggerEl));
+                });
+            });
         };
     }
 

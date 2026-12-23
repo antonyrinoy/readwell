@@ -26,17 +26,17 @@ html.rw-leaving body { opacity: 0; transition: opacity .18s ease; }
 }
 .rw-aurora i:nth-child(1) {
     width: 48vmax; height: 48vmax; left: -14vmax; top: -18vmax;
-    background: radial-gradient(circle, #fb923c, transparent 66%);
+    background: radial-gradient(circle, var(--rw-orb-1, #fb923c), transparent 66%);
     animation: rw-drift-a 28s ease-in-out infinite alternate;
 }
 .rw-aurora i:nth-child(2) {
     width: 42vmax; height: 42vmax; right: -12vmax; top: 18vh;
-    background: radial-gradient(circle, #f59e0b, transparent 66%);
+    background: radial-gradient(circle, var(--rw-orb-2, #f59e0b), transparent 66%);
     animation: rw-drift-b 34s ease-in-out infinite alternate;
 }
 .rw-aurora i:nth-child(3) {
     width: 40vmax; height: 40vmax; left: 22vw; bottom: -22vmax;
-    background: radial-gradient(circle, #f472b6, transparent 66%);
+    background: radial-gradient(circle, var(--rw-orb-3, #f472b6), transparent 66%);
     animation: rw-drift-c 38s ease-in-out infinite alternate;
 }
 [data-bs-theme="dark"] .rw-aurora i { opacity: .17; }
@@ -50,8 +50,8 @@ html.rw-leaving body { opacity: 0; transition: opacity .18s ease; }
 }
 .rw-progress span {
     display: block; height: 100%; transform-origin: left; transform: scaleX(var(--p, 0));
-    background: linear-gradient(90deg, #f59e0b, var(--rw-accent), #ec4899);
-    box-shadow: 0 0 12px rgba(234, 88, 12, .65);
+    background: linear-gradient(90deg, var(--rw-progress-a, #f59e0b), var(--rw-accent), var(--rw-progress-c, #ec4899));
+    box-shadow: 0 0 12px color-mix(in srgb, var(--rw-accent) 65%, transparent);
 }
 
 /* ---------- Navbar ---------- */
@@ -104,7 +104,7 @@ html.rw-leaving body { opacity: 0; transition: opacity .18s ease; }
 }
 @keyframes rw-word-in { to { opacity: 1; filter: blur(0); translate: 0 0; } }
 .rw-gradient-text, .rw-gradient-text .rw-word {
-    background-image: linear-gradient(100deg, #ea580c, #f59e0b, #ec4899, #ea580c);
+    background-image: linear-gradient(100deg, var(--rw-accent), var(--rw-progress-a, #f59e0b), var(--rw-progress-c, #ec4899), var(--rw-accent));
     background-size: 220% auto; -webkit-background-clip: text; background-clip: text;
     -webkit-text-fill-color: transparent; color: transparent;
 }
@@ -122,7 +122,7 @@ html.rw-leaving body { opacity: 0; transition: opacity .18s ease; }
 
 /* ---------- Cards: cursor spotlight ---------- */
 .bg-editorial-card {
-    background-image: radial-gradient(520px circle at var(--mx, -999px) var(--my, -999px), rgba(234, 88, 12, .10), transparent 62%);
+    background-image: radial-gradient(520px circle at var(--mx, -999px) var(--my, -999px), color-mix(in srgb, var(--rw-accent) 11%, transparent), transparent 62%);
 }
 
 /* ---------- Book cards: 3D tilt, glare, cover zoom ---------- */

@@ -32,6 +32,9 @@ class User(AbstractUser):
     # Privacy: when False, other readers only see the profile (name, bio, reviews), not the read list.
     show_read_books = models.BooleanField(default=False)
 
+    # Reading Theme Preference (standard or premium-only)
+    preferred_theme = models.CharField(max_length=20, default='light')
+
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username', 'full_name']
 

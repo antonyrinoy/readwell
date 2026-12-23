@@ -40,6 +40,7 @@ urlpatterns = [
     path('profile/', views.user_profile, name='profile'),
     path('profile/delete-account/', views.delete_own_account, name='delete_own_account'),
     path('notifications/read/', views.mark_notifications_read, name='mark_notifications_read'),
+    path('theme/', views.set_theme, name='set_theme'),
 
     # AI Concierge
     path('ai-concierge/', views.ai_concierge, name='ai_concierge'),

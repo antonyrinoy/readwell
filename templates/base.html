@@ -1,6 +1,6 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="light">
+<html lang="en" data-bs-theme="{{ active_bs_theme|default:'light' }}" data-rw-theme="{{ active_theme|default:'light' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -9,10 +9,10 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Lora:ital,wght@0,600;0,700;1,400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/editorial.css' %}">
-    <link rel="stylesheet" href="{% static 'css/animations.css' %}">
+    <link rel="stylesheet" href="{% static 'css/editorial.css' %}?v=3">
+    <link rel="stylesheet" href="{% static 'css/animations.css' %}?v=3">
     <link rel="stylesheet" href="{% static 'css/motion-plus.css' %}">
-    <script src="{% static 'js/animations.js' %}" defer></script>
+    <script src="{% static 'js/animations.js' %}?v=3" defer></script>
     <script src="{% static 'js/motion-plus.js' %}" defer></script>
     {% block extra_head %}{% endblock %}
     <link rel="stylesheet" href="{% static 'css/mobile.css' %}">
@@ -76,10 +76,46 @@
                         </ul>
                     </div>
 
-                    <!-- Theme Toggle -->
+                    <!-- Theme Selector / Toggle -->
+                    {% if can_use_premium_themes %}
+                    <div class="dropdown">
+                        <button id="theme-toggle" class="btn btn-sm btn-outline-secondary rounded-circle"
+                                type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Choose Reading Theme">
+                            <i class="bi bi-palette"></i>
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-end shadow border-0 p-2 rw-theme-menu">
+                            <div class="dropdown-header fw-bold px-2 py-1 d-flex justify-content-between align-items-center">
+                                <span>Reading Themes</span>
+                                <span class="badge rounded-pill bg-warning text-dark" style="font-size: 0.62rem;">
+                                    <i class="bi bi-gem me-1"></i>Premium
+                                </span>
+                            </div>
+                            <div class="d-grid gap-1">
+                                {% for t in rw_themes %}
+                                <button type="button"
+                                        class="rw-theme-option {% if active_theme == t.key %}is-active{% endif %}"
+                                        data-theme-option="{{ t.key }}"
+                                        onclick="setTheme('{{ t.key }}', this)">
+                                    <span class="rw-theme-swatches">
+                                        {% for sw in t.swatches %}
+                                        <span class="rw-theme-swatch" style="background-color: {{ sw }};"></span>
+                                        {% endfor %}
+                                    </span>
+                                    <span class="flex-grow-1" style="min-width: 0;">
+                                        <span class="d-block small fw-semibold lh-sm">{{ t.name }}</span>
+                                        <span class="d-block text-muted text-truncate" style="font-size: 0.7rem;">{{ t.tagline }}</span>
+                                    </span>
+                                    <i class="bi bi-check-lg text-terracotta rw-theme-check {% if active_theme != t.key %}d-none{% endif %}"></i>
+                                </button>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </div>
+                    {% else %}
                     <button id="theme-toggle" class="btn btn-sm btn-outline-secondary rounded-circle" onclick="toggleTheme()" title="Toggle Theme">
-                        <i class="bi bi-moon-stars"></i>
+                        <i class="bi {% if active_bs_theme == 'dark' %}bi-sun{% else %}bi-moon-stars{% endif %}"></i>
                     </button>
+                    {% endif %}
 
                     <!-- Profile & Logout Dropdown -->
                     <div class="dropdown profile-dropdown">
@@ -247,15 +283,88 @@
             return document.querySelector('#global-csrf [name=csrfmiddlewaretoken]')?.value || '';
         }
 
-        function toggleTheme() {
+        const RW_IS_AUTH = {{ user.is_authenticated|yesno:"true,false" }};
+        const RW_THEME_META = {
+            {% for t in rw_themes %}'{{ t.key }}': { bs: '{{ t.bs_theme }}', name: '{{ t.name|escapejs }}' }{% if not forloop.last %}, {% endif %}{% endfor %}
+        };
+
+        function _applyThemeDom(themeKey) {
+            const meta = RW_THEME_META[themeKey] || RW_THEME_META.light;
+            const resolvedKey = RW_THEME_META[themeKey] ? themeKey : 'light';
             const html = document.documentElement;
-            const next = html.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
-            html.setAttribute('data-bs-theme', next);
-            localStorage.setItem('rw_theme', next);
+            html.setAttribute('data-rw-theme', resolvedKey);
+            html.setAttribute('data-bs-theme', meta.bs);
+
+            const toggleIcon = document.querySelector('#theme-toggle > i.bi-moon-stars, #theme-toggle > i.bi-sun');
+            if (toggleIcon) {
+                toggleIcon.className = meta.bs === 'dark' ? 'bi bi-sun' : 'bi bi-moon-stars';
+            }
+
+            document.querySelectorAll('[data-theme-option]').forEach(el => {
+                const match = el.getAttribute('data-theme-option') === resolvedKey;
+                el.classList.toggle('is-active', match);
+                const check = el.querySelector('.rw-theme-check');
+                if (check) check.classList.toggle('d-none', !match);
+                const badge = el.querySelector('.rw-theme-active-badge');
+                if (badge) badge.classList.toggle('d-none', !match);
+            });
         }
+
+        function _persistTheme(themeKey, prevKey) {
+            if (!RW_IS_AUTH) {
+                const safeKey = themeKey === 'dark' ? 'dark' : 'light';
+                localStorage.setItem('rw_theme', safeKey);
+                return Promise.resolve(true);
+            }
+            return fetch("{% url 'set_theme' %}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCsrf()
+                },
+                body: JSON.stringify({ theme: themeKey })
+            })
+            .then(r => r.json().then(d => ({ ok: r.ok, d })))
+            .then(({ ok, d }) => {
+                if (!ok) {
+                    _applyThemeDom(prevKey || 'light');
+                    if (d && d.error) alert(d.error);
+                    return false;
+                }
+                _applyThemeDom(d.theme);
+                return true;
+            })
+            .catch(() => {
+                _applyThemeDom(prevKey || 'light');
+                return false;
+            });
+        }
+
+        window.setTheme = function(themeKey) {
+            const html = document.documentElement;
+            const prevKey = html.getAttribute('data-rw-theme') || 'light';
+            if (!RW_THEME_META[themeKey]) return Promise.resolve(false);
+            if (!RW_IS_AUTH && themeKey !== 'light' && themeKey !== 'dark') return Promise.resolve(false);
+            _applyThemeDom(themeKey);
+            return _persistTheme(themeKey, prevKey);
+        };
+
+        window.toggleTheme = function() {
+            const html = document.documentElement;
+            const prevKey = html.getAttribute('data-rw-theme') || 'light';
+            const next = html.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+            _applyThemeDom(next);
+            return _persistTheme(next, prevKey);
+        };
+
         (function() {
-            const saved = localStorage.getItem('rw_theme') || 'light';
-            document.documentElement.setAttribute('data-bs-theme', saved);
+            if (!RW_IS_AUTH) {
+                const saved = localStorage.getItem('rw_theme');
+                const safeKey = saved === 'dark' ? 'dark' : 'light';
+                _applyThemeDom(safeKey);
+            } else {
+                _applyThemeDom(document.documentElement.getAttribute('data-rw-theme') || 'light');
+            }
         })();
         (function() {
             if (window.RW) {

@@ -836,6 +836,41 @@ def mark_notifications_read(request):
     return JsonResponse({'success': True})
 
 
+@login_required
+@require_POST
+def set_theme(request):
+    from .themes import THEME_MAP, can_access_premium_themes
+
+    theme_key = ''
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body or '{}')
+            theme_key = str(payload.get('theme', '')).strip().lower()
+        except ValueError:
+            theme_key = ''
+    else:
+        theme_key = request.POST.get('theme', '').strip().lower()
+
+    theme = THEME_MAP.get(theme_key)
+    if not theme:
+        return JsonResponse({'success': False, 'error': 'Unknown theme.'}, status=400)
+
+    if theme['premium'] and not can_access_premium_themes(request.user):
+        return JsonResponse(
+            {'success': False, 'error': 'Upgrade to ReadWell Premium to unlock this theme.'},
+            status=403,
+        )
+
+    request.user.preferred_theme = theme_key
+    request.user.save(update_fields=['preferred_theme'])
+    return JsonResponse({
+        'success': True,
+        'theme': theme['key'],
+        'bs_theme': theme['bs_theme'],
+        'name': theme['name'],
+    })
+
+
 # --- AI CONCIERGE ---
 
 @login_required

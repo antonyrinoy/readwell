@@ -38,12 +38,60 @@
         <ul class="list-unstyled small mb-0 d-grid gap-2">
           <li><i class="bi bi-check2 text-success me-2"></i>Unlimited in-browser PDF.js reader</li>
           <li><i class="bi bi-check2 text-success me-2"></i>Automatic page progress syncing</li>
+          <li><i class="bi bi-check2 text-success me-2"></i>5 exclusive reading themes (Sepia, Evergreen, Midnight, Rose &amp; Ocean)</li>
           <li><i class="bi bi-check2 text-success me-2"></i>Verified Premium badge on reviews</li>
         </ul>
       </div>
     </div>
   </div>
 </div>
+
+<!-- Exclusive Reading Themes Preview -->
+<section class="mb-5">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+      <h4 class="fw-bold mb-0"><i class="bi bi-palette text-terracotta me-2"></i>Exclusive Reading Themes</h4>
+      <small class="text-muted">Crafted palettes tuned for cozy reading day and night.</small>
+    </div>
+    {% if not can_use_premium_themes %}
+    <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis px-3 py-2">
+      <i class="bi bi-lock me-1"></i>Unlock with Premium
+    </span>
+    {% endif %}
+  </div>
+  <div class="row row-cols-2 row-cols-md-3 row-cols-lg-5 g-3">
+    {% for t in rw_premium_themes %}
+    <div class="col">
+      {% if can_use_premium_themes %}
+      <button type="button"
+              class="rw-theme-card h-100 {% if active_theme == t.key %}is-active{% endif %}"
+              data-theme-option="{{ t.key }}"
+              onclick="setTheme('{{ t.key }}', this)">
+        <div class="rw-theme-preview-strip">
+          {% for sw in t.swatches %}<span style="background-color: {{ sw }};"></span>{% endfor %}
+        </div>
+        <div class="d-flex justify-content-between align-items-center gap-1 mb-1">
+          <span class="fw-bold small">{{ t.name }}</span>
+          <span class="badge rounded-pill bg-success rw-theme-active-badge {% if active_theme != t.key %}d-none{% endif %}" style="font-size: 0.62rem;">Active</span>
+        </div>
+        <div class="text-muted" style="font-size: 0.74rem;">{{ t.tagline }}</div>
+      </button>
+      {% else %}
+      <div class="rw-theme-card is-locked h-100">
+        <div class="rw-theme-preview-strip">
+          {% for sw in t.swatches %}<span style="background-color: {{ sw }};"></span>{% endfor %}
+        </div>
+        <div class="d-flex justify-content-between align-items-center gap-1 mb-1">
+          <span class="fw-bold small">{{ t.name }}</span>
+          <i class="bi bi-lock-fill text-warning small" title="Premium theme"></i>
+        </div>
+        <div class="text-muted" style="font-size: 0.74rem;">{{ t.tagline }}</div>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
 
 <h4 class="fw-bold mb-3">Available Full-Length Ebooks ({{ ebooks.count }})</h4>
 <div class="row row-cols-2 row-cols-sm-3 row-cols-md-5 g-3">
