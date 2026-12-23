@@ -166,3 +166,19 @@ RAZORPAY_KEY_SECRET = os.getenv('RAZORPAY_KEY_SECRET')
 GROQ_API_KEY2 = os.getenv("GROQ_API_KEY2", "")
 GROQ_API_URL2 = os.getenv("GROQ_API_URL2", "https://api.groq.com/openai/v1/chat/completions")
 GROQ_MODEL2 = os.getenv("GROQ_MODEL2", "openai/gpt-oss-20b")
+
+# Surface 500 tracebacks in Render logs when DEBUG=False
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler'},
+    },
+    'loggers': {
+        'django.request': {
+            'handlers': ['console'],
+            'level': 'ERROR',
+            'propagate': False,
+        },
+    },
+}
