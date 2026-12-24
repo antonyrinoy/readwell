@@ -1,0 +1,95 @@
+<div class="bg-editorial-card p-2 px-3 mb-3 shadow-sm d-flex flex-wrap align-items-center gap-2 small">
+  <i class="bi bi-music-note-beamed text-terracotta"></i>
+  <label for="focus-track" class="text-muted fw-semibold mb-0">Focus sound</label>
+  <select id="focus-track" class="form-select form-select-sm w-auto">
+    <option value="">Off</option>
+  </select>
+  <input id="focus-vol" type="range" min="0" max="1" step="0.05" value="0.4" aria-label="Focus music volume" style="max-width: 120px;">
+  <span id="focus-note" class="text-muted"></span>
+</div>
+<script>
+(() => {
+  const sel = document.getElementById('focus-track');
+  const vol = document.getElementById('focus-vol');
+  const note = document.getElementById('focus-note');
+  if (!sel || !vol || !note) return;
+
+  const player = new Audio();
+  player.loop = true;
+  player.preload = 'auto';
+
+  let ducked = false;
+  let activeUrl = '';
+
+  // Restore saved volume preference
+  try {
+    const savedVol = localStorage.getItem('rw_focus_vol');
+    if (savedVol !== null && !Number.isNaN(parseFloat(savedVol))) {
+      vol.value = savedVol;
+    }
+  } catch (e) {}
+  player.volume = +vol.value;
+
+  const sync = () => {
+    player.volume = +vol.value;
+    if (!activeUrl || ducked) {
+      player.pause();
+      if (ducked && activeUrl) note.textContent = 'Paused during read-aloud';
+      else if (note.textContent === 'Paused during read-aloud') note.textContent = '';
+      return;
+    }
+    if (note.textContent === 'Paused during read-aloud') note.textContent = '';
+    player.play().catch(() => {
+      note.textContent = 'Tap again or select the track to play.';
+    });
+  };
+
+  fetch("{% url 'focus_tracks' %}")
+    .then(r => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
+    .then(data => {
+      const tracks = Array.isArray(data.tracks) ? data.tracks : [];
+      tracks.forEach(t => sel.add(new Option(t.name, t.url)));
+      if (!tracks.length) note.textContent = 'No tracks uploaded yet.';
+    })
+    .catch(() => {
+      note.textContent = 'Could not load tracks.';
+    });
+
+  player.addEventListener('error', () => {
+    if (activeUrl) note.textContent = 'Could not load this track.';
+  });
+
+  sel.onchange = () => {
+    const choice = sel.value;
+    player.pause();
+    activeUrl = '';
+    note.textContent = '';
+    if (!choice) {
+      player.removeAttribute('src');
+      player.load();
+      return;
+    }
+    activeUrl = choice;
+    player.src = choice;
+    player.load();
+    sync();
+  };
+
+  vol.oninput = () => {
+    player.volume = +vol.value;
+    try { localStorage.setItem('rw_focus_vol', vol.value); } catch (e) {}
+  };
+
+  window.rwMusicDuck = on => {
+    ducked = Boolean(on);
+    sync();
+  };
+
+  window.addEventListener('pagehide', () => {
+    player.pause();
+  });
+})();
+</script>

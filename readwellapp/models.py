@@ -281,3 +281,23 @@ class Follow(models.Model):
 
     def __str__(self):
         return f"{self.follower_id} -> {self.following_id}"
+
+
+def get_focus_storage():
+    """Use local storage during development and Cloudinary raw storage in production."""
+    if settings.DEBUG:
+        return FileSystemStorage()
+    return RawMediaCloudinaryStorage()
+
+
+class FocusTrack(models.Model):
+    """Admin-uploaded ambient MP3 tracks for Premium/staff reading & listening."""
+    name = models.CharField(max_length=60)
+    audio = models.FileField(upload_to='focus/', storage=get_focus_storage)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name

@@ -31,6 +31,8 @@
      data-start-sentence="{{ bookmark.audio_sentence }}"
      data-bookmark-url="{% url 'save_bookmark' book.id %}"></div>
 
+{% include '_focus_music.html' %}
+
 <div class="bg-editorial-card p-3 shadow-sm">
   <div id="unsupported" class="alert alert-warning d-none">Your browser can't read text aloud. Try Chrome or Edge.</div>
   <div id="transcript" data-dict-scope class="listen-transcript" aria-live="polite"></div>
@@ -176,7 +178,7 @@ function highlightWord(text, charIndex) {          // bonus: only fires on voice
   m.textContent = text.slice(charIndex, end);
   el.append(m, text.slice(end));
 }
-function updatePlayBtn() { playBtn.innerHTML = '<i class="bi bi-' + (playing ? 'pause-fill' : 'play-fill') + '"></i>'; }
+function updatePlayBtn() { if (window.rwMusicDuck) rwMusicDuck(playing); playBtn.innerHTML = '<i class="bi bi-' + (playing ? 'pause-fill' : 'play-fill') + '"></i>'; }
 
 // ---------- saving / syncing ----------
 function save(now) {

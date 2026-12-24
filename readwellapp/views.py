@@ -31,7 +31,7 @@ from django.db.models.functions import TruncDay, TruncMonth
 from .models import (
     User, Book, SearchLog, UserBook, Review, ReviewComment,
     ReviewReport, Notification, Subscription, ReadingBookmark, UserAchievement,
-    ChatMessage, UnblockAppeal
+    ChatMessage, UnblockAppeal, FocusTrack
 )
 from .services import (
     search_and_cache_books, get_or_fetch_book, get_recommended_books,
@@ -1067,6 +1067,7 @@ def admin_panel(request):
         'pending_appeals_count': pending_appeals_count,
         'auto_delete_days': _auto_delete_days(),
         'ebooks': Book.objects.filter(is_premium_ebook=True),
+        'focus_tracks': FocusTrack.objects.all(),
         'reg_labels': json.dumps(reg_labels),
         'reg_data': json.dumps(reg_data),
         'author_labels': json.dumps(author_labels),
@@ -1254,6 +1255,77 @@ def protected_ebook(request, filename):
     response = FileResponse(open(target, 'rb'), content_type='application/pdf')
     response['X-Content-Type-Options'] = 'nosniff'
     return response
+
+
+@login_required
+def focus_tracks(request):
+    """Track list for the reader/listener Focus sound menu (Premium & staff only)."""
+    if not (request.user.is_staff or _is_user_premium(request.user)):
+        return HttpResponseForbidden('Premium required.')
+    tracks = []
+    for t in FocusTrack.objects.all():
+        name = t.audio.name or ''
+        rel = name.split('focus/', 1)[1] if 'focus/' in name else name.rsplit('/', 1)[-1]
+        tracks.append({
+            'id': t.id,
+            'name': t.name,
+            'url': reverse('protected_focus', args=[rel]),
+        })
+    return JsonResponse({'tracks': tracks})
+
+
+@login_required
+def protected_focus(request, filename):
+    """Serve Focus MP3 tracks only to Premium members and staff."""
+    if not (request.user.is_staff or _is_user_premium(request.user)):
+        return HttpResponseForbidden('Premium required.')
+    if '..' in filename or filename.startswith('/'):
+        raise Http404('Invalid track path')
+    track = FocusTrack.objects.filter(Q(audio=f'focus/{filename}') | Q(audio__endswith=f'/{filename}')).first()
+    if not track:
+        raise Http404('Track not found')
+    try:
+        resp = FileResponse(track.audio.open('rb'), content_type='audio/mpeg')
+        resp['X-Content-Type-Options'] = 'nosniff'
+        resp['Accept-Ranges'] = 'none'
+        return resp
+    except FileNotFoundError:
+        raise Http404('Track file is missing')
+
+
+@login_required
+@require_POST
+def upload_focus(request):
+    if not request.user.is_staff:
+        return redirect('home')
+    name = request.POST.get('name', '').strip()[:60]
+    f = request.FILES.get('audio')
+    ok = bool(name and f and f.name.lower().endswith('.mp3') and f.size <= 10 * 1024 * 1024)
+    if ok:
+        head = f.read(3)
+        f.seek(0)
+        ok = head == b'ID3' or (len(head) > 1 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0)
+    if ok:
+        FocusTrack.objects.create(name=name, audio=f)
+        messages.success(request, f"Added focus track '{name}'.")
+    else:
+        messages.error(request, "Enter a name and choose a valid MP3 file of 10 MB or less.")
+    return redirect('admin_panel')
+
+
+@login_required
+@require_POST
+def delete_focus(request, track_id):
+    if not request.user.is_staff:
+        return redirect('home')
+    track = get_object_or_404(FocusTrack, id=track_id)
+    try:
+        track.audio.delete(save=False)
+    except Exception:
+        pass
+    track.delete()
+    messages.success(request, "Focus track deleted.")
+    return redirect('admin_panel')
 
 
 @login_required

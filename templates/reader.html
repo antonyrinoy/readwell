@@ -27,6 +27,8 @@
      data-bookmark-url="{% url 'save_bookmark' book.id %}"
      class="d-none"></div>
 
+{% include '_focus_music.html' %}
+
 <div class="bg-editorial-card p-3 text-center shadow-sm overflow-auto" style="min-height: 75vh;">
     <div id="page-wrap"><canvas id="pdf-canvas" class="shadow rounded mx-auto d-block"></canvas><div id="text-layer" class="textLayer" data-dict-scope></div></div>
 </div>

@@ -51,6 +51,8 @@ urlpatterns = [
     path('read/<int:book_id>/', views.ebook_reader, name='ebook_reader'),
     path('read/<int:book_id>/bookmark/', views.save_bookmark, name='save_bookmark'),
     path('listen/<int:book_id>/', views.ebook_listen, name='ebook_listen'),
+    path('focus/tracks/', views.focus_tracks, name='focus_tracks'),
+    path('media/focus/<path:filename>', views.protected_focus, name='protected_focus'),
     path('dictionary/', views.dictionary_lookup, name='dictionary_lookup'),
 
     # Admin Dashboard & Moderation (POST-protected)
@@ -63,6 +65,8 @@ urlpatterns = [
     path('admin-panel/appeal/<int:appeal_id>/<str:decision>/', views.resolve_appeal, name='resolve_appeal'),
     path('admin-panel/keep-review/<int:review_id>/', views.keep_review, name='keep_review'),
     path('admin-panel/upload-ebook/', views.upload_ebook, name='upload_ebook'),
+    path('admin-panel/focus/add/', views.upload_focus, name='upload_focus'),
+    path('admin-panel/focus/delete/<int:track_id>/', views.delete_focus, name='delete_focus'),
     path('chatbot/', views.chatbot, name='chatbot'),
     path('chatbot/history/', views.chatbot_history, name='chatbot_history'),
     path('chatbot/clear/', views.chatbot_clear, name='chatbot_clear'),
