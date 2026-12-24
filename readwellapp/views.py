@@ -1293,6 +1293,35 @@ def protected_focus(request, filename):
         raise Http404('Track file is missing')
 
 
+def _validate_mp3_upload(f):
+    """Validate an uploaded MP3 file and return (ok, error_message)."""
+    data = f.read(65536)
+    f.seek(0)
+    if not data:
+        return False, "The uploaded file is empty."
+    if data[:4] == b'RIFF':
+        return False, "This is a WAV file renamed to .mp3. Please convert it to a real MP3."
+    if data[:4] == b'OggS':
+        return False, "This is an OGG file renamed to .mp3. Please convert it to a real MP3."
+    if data[:4] == b'fLaC':
+        return False, "This is a FLAC file renamed to .mp3. Please convert it to a real MP3."
+    if data[4:8] == b'ftyp':
+        return False, "This is an M4A/MP4 file renamed to .mp3. Please convert it to a real MP3."
+    if data[:3] == b'ID3':
+        return True, ''
+    # Some encoders leave leading null/padding bytes before the first MPEG audio frame.
+    i = 0
+    end = len(data) - 3
+    while i < end:
+        if data[i] == 0xFF and (data[i + 1] & 0xE0) == 0xE0:
+            version_bits = (data[i + 1] >> 3) & 0x03
+            layer_bits = (data[i + 1] >> 1) & 0x03
+            if version_bits != 1 and layer_bits != 0:
+                return True, ''
+        i += 1
+    return False, "This file doesn't appear to be a valid MP3 audio file."
+
+
 @login_required
 @require_POST
 def upload_focus(request):
@@ -1300,16 +1329,32 @@ def upload_focus(request):
         return redirect('home')
     name = request.POST.get('name', '').strip()[:60]
     f = request.FILES.get('audio')
-    ok = bool(name and f and f.name.lower().endswith('.mp3') and f.size <= 10 * 1024 * 1024)
-    if ok:
-        head = f.read(3)
-        f.seek(0)
-        ok = head == b'ID3' or (len(head) > 1 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0)
-    if ok:
+    if not name:
+        messages.error(request, "Please enter a track name.")
+        return redirect('admin_panel')
+    if not f:
+        messages.error(request, "Please choose an MP3 file to upload.")
+        return redirect('admin_panel')
+    if not f.name.lower().endswith('.mp3'):
+        ext = Path(f.name).suffix or '(no extension)'
+        messages.error(request, f"Only .mp3 files are allowed (you selected {ext}).")
+        return redirect('admin_panel')
+    if f.size > 10 * 1024 * 1024:
+        mb = f.size / (1024 * 1024)
+        messages.error(request, f"File is too large ({mb:.1f} MB). Maximum allowed size is 10 MB.")
+        return redirect('admin_panel')
+
+    valid, err = _validate_mp3_upload(f)
+    if not valid:
+        messages.error(request, err)
+        return redirect('admin_panel')
+
+    try:
         FocusTrack.objects.create(name=name, audio=f)
         messages.success(request, f"Added focus track '{name}'.")
-    else:
-        messages.error(request, "Enter a name and choose a valid MP3 file of 10 MB or less.")
+    except Exception as exc:
+        print(f"[FocusTrack Upload Error]: {exc}")
+        messages.error(request, f"Upload failed on the server: {exc}")
     return redirect('admin_panel')
 
 

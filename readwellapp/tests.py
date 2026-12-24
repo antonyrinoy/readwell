@@ -121,3 +121,25 @@ class FocusMusicTests(TestCase):
         self.client.force_login(self.staff)
         self.client.post(f'/admin-panel/focus/delete/{track.id}/')
         self.assertFalse(FocusTrack.objects.filter(id=track.id).exists())
+
+        # MP3 with leading zero padding bytes before MPEG sync frame is accepted
+        padded_mp3 = b'\x00' * 128 + b'\xff\xfb\x90\x00' + b'\x00' * 64
+        self.client.post('/admin-panel/focus/add/', {
+            'name': 'Padded Rain',
+            'audio': SimpleUploadedFile('padded.mp3', padded_mp3, content_type='audio/mpeg'),
+        })
+        self.assertTrue(FocusTrack.objects.filter(name='Padded Rain').exists())
+
+        # Renamed M4A and oversized MP3 return specific error messages
+        res_m4a = self.client.post('/admin-panel/focus/add/', {
+            'name': 'Fake M4A',
+            'audio': SimpleUploadedFile('fake.mp3', b'\x00\x00\x00\x18ftypM4A ', content_type='audio/mpeg'),
+        }, follow=True)
+        self.assertContains(res_m4a, 'M4A/MP4 file renamed to .mp3')
+
+        oversized = SimpleUploadedFile('big.mp3', FAKE_MP3 + b'\x00' * (10 * 1024 * 1024), content_type='audio/mpeg')
+        res_big = self.client.post('/admin-panel/focus/add/', {
+            'name': 'Too Big',
+            'audio': oversized,
+        }, follow=True)
+        self.assertContains(res_big, 'File is too large')
